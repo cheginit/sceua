@@ -5,7 +5,7 @@ site_url = "https://cheginit.github.io/sceua/"
 repo_url = "https://github.com/cheginit/sceua"
 repo_name = "cheginit/sceua"
 
-# No nav key: the nav mirrors docs/, so a new example notebook appears without an edit.
+# docs/.nav.yml orders the nav. An unlisted page still appears, at the end of its section.
 
 [project.theme]
 logo = "assets/hyriver_logo.png"
@@ -13,7 +13,7 @@ favicon = "assets/hyriver_logo.png"
 features = [
   "content.code.copy",
   "navigation.footer",
-  # docs/examples/index.md is the Examples section page, not a child of it.
+  # Opens docs/examples/index.md when a reader clicks the Examples section.
   "navigation.indexes",
   "navigation.instant",
   "navigation.top",
@@ -46,10 +46,15 @@ pymdownx.snippets.check_paths = true
 pymdownx.superfences = {}
 pymdownx.tasklist.custom_checkbox = true
 
+[project.plugins.awesome-nav]
+
 [project.plugins.mkdocstrings.handlers.python]
 paths = ["src"]
 
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "numpy"
+filters = ["!^_"]
 members_order = "source"
 show_source = false
+show_root_heading = true
+heading_level = 2

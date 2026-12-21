@@ -1,7 +1,7 @@
 """Print one Markdown table row per package change in a ``pixi update --json`` report.
 
-Usage: ``python3 .agents/skills/update-package/summarize.py <report.json>``. The change
-count goes to stderr; a report with no changes prints ``0 package changes``.
+Usage: ``pixi r -e dev python .agents/skills/update-package/summarize.py <report.json>``. The
+change count goes to stderr; a report with no changes prints ``0 package changes``.
 """
 
 from __future__ import annotations
