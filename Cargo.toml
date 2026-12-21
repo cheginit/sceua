@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/sceua-core"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+authors = ["Taher Chegini <cheginit@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/cheginit/sceua"
+
+# CodSpeed keeps the symbols with CARGO_PROFILE_RELEASE_STRIP=false, which a `strip` in
+# [tool.maturin] would override (D-17).
+[profile.release]
+strip = true
+
+# Each lint enforces a rule of the Google Rust style guide; .agents/skills/rust-style holds
+# the rules no lint checks. clippy.toml configures the test exemptions (D-17).
+[workspace.lints.clippy]
+fn_params_excessive_bools = "warn"
+missing_assert_message = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+must_use_candidate = "warn"
+needless_for_each = "warn"
+needless_pass_by_value = "warn"
+string_add = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+wildcard_imports = "warn"
