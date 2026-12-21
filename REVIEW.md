@@ -8,17 +8,19 @@ For every reviewer of a change here, a person or an agent. Read `AGENTS.md` firs
 
 1. **The result lies.** `Result.x` and `Result.fun` disagree, `Result.fun` is not the
     smallest value in `Result.funv`, a point lies outside the bounds, or `nfev` differs
-    from the length of the history (D-02, L-01, L-02, L-04, L-07).
+    from the length of a recorded history (D-02, L-01, L-02, L-04, L-07).
 1. **A Rust panic reaches Python.** Input a caller controls reaches `panic!`, `unwrap`,
-    `expect`, or an out-of-bounds index, and Python sees `PanicException` where it
-    should see `ValueError` or `TypeError` (D-07, D-17).
+    `expect`, or an out-of-bounds index, and Python sees `PanicException`, or
+    `RuntimeError` from a worker thread, where it should see `ValueError` or
+    `TypeError` (D-07, D-17).
 1. **The search degrades unmeasured.** A change to complex evolution, recovery, or the
     defaults lowers solution quality or spends more evaluations, and no comparison on
     fixed problems and seeds shows it (Q-01, L-05).
 1. **Bad input runs.** An input `minimize()` should reject runs, or the error comes
     after the objective was already called (D-07, D-08).
 1. **Units decide the search.** A heuristic computed in raw parameter units behaves
-    differently when a parameter changes units (D-05, L-03).
+    differently when a parameter changes units (D-05, L-03). `θ` does so by a recorded
+    decision (D-04, Q-02).
 1. **The public surface moves silently.** A `minimize()` argument, default, or `Result`
     field changes without a breaking-change commit that the release notes pick up.
 1. **The import gets heavy.** A heavy package imported at module level outside
@@ -57,11 +59,11 @@ For every reviewer of a change here, a person or an agent. Read `AGENTS.md` firs
 
 Match the depth to what a missed bug would cost:
 
-| Change touches                                                                                                                                                                  | Review                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Only docs, lock files, pre-commit revisions, or tests                                                                                                                           | CI only                                                                                                                             |
-| Other code in `src/`, `crates/`, or `scripts/`                                                                                                                                  | A review of the diff                                                                                                                |
-| `_evolve_complexes()`, `_pca_recovery()`, `_update_population()`, `_improves()`, the loop in `minimize()`, `Result`, `__init__.py`, `crates/sceua-py/`, or `.github/workflows/` | A review of the whole project at the change, and for a search change, solution quality on fixed problems and seeds before and after |
+| Change touches                                                                                                   | Review                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Only docs, lock files, pre-commit revisions, or tests                                                            | CI only                                                                                                                             |
+| Other code in `src/`, `crates/`, or `scripts/`                                                                   | A review of the diff                                                                                                                |
+| The search itself, as `AGENTS.md` lists it, `Result`, `__init__.py`, `crates/sceua-py/`, or `.github/workflows/` | A review of the whole project at the change, and for a search change, solution quality on fixed problems and seeds before and after |
 
 After three review rounds on one change, stop and reconsider the approach before a
 fourth.
