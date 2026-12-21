@@ -21,7 +21,6 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        fetch-depth: 0 # hatch-vcs reads tags for the version
         persist-credentials: false
     - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
       with:
@@ -29,6 +28,9 @@ jobs:
         environments: benchmark
         locked: true
     - uses: CodSpeedHQ/action@78102a468f96d8e0ccb92d0ec49425753fc42062 # v5.6.0
+      env:
+        # Keep the symbol table so flamegraphs name the Rust frames (D-17).
+        CARGO_PROFILE_RELEASE_STRIP: false
       with:
         mode: simulation
         token: ${{ secrets.CODSPEED_TOKEN }}

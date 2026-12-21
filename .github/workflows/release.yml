@@ -11,9 +11,110 @@ on:
 permissions: {}
 
 jobs:
+  verify-tag:
+    name: Verify tag and Cargo version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    # A tag pushed by hand on a commit outside main or mismatching Cargo.toml stops here.
+    # Normalize PEP 440 prerelease tags (v0.3.0rc1, v0.3.0a1, v0.3.0b1) to Cargo SemVer.
+    - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+    - run: |
+        cargo_ver=$(echo "${GITHUB_REF_NAME#v}" | sed -E 's/([0-9]+\.[0-9]+\.[0-9]+)rc([0-9]+)$/\1-rc.\2/; s/([0-9]+\.[0-9]+\.[0-9]+)a([0-9]+)$/\1-alpha.\2/; s/([0-9]+\.[0-9]+\.[0-9]+)b([0-9]+)$/\1-beta.\2/')
+        grep -q "^version = \"${cargo_ver}\"$" Cargo.toml
+
+  build-wheels:
+    name: Build wheels (${{ matrix.target }})
+    needs: verify-tag
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: ubuntu-22.04
+          target: x86_64
+          manylinux: manylinux_2_28
+        - os: ubuntu-22.04
+          target: aarch64
+          manylinux: manylinux_2_28
+        - os: macos-15
+          target: aarch64-apple-darwin
+          manylinux: ''
+        - os: windows-latest
+          target: x64
+          manylinux: ''
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+    - name: Build abi3 wheel
+      uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+      with:
+        target: ${{ matrix.target }}
+        args: --release --out dist -i python3.13
+        manylinux: ${{ matrix.manylinux }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: wheels-${{ matrix.target }}
+        path: dist/
+
+  build-sdist:
+    name: Build sdist
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Build sdist
+      uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+      with:
+        command: sdist
+        args: --out dist
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: sdist
+        path: dist/
+
+  smoke-test:
+    name: Smoke test abi3 wheel (${{ matrix.python }})
+    needs: [build-wheels, build-sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        python: ['3.13', '3.15']
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: wheels-x86_64
+        path: dist/
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+    - run: |
+        for whl in dist/*.whl; do
+          uv run --isolated --no-project --python "${{ matrix.python }}" --with "$whl" python -c \
+            'import importlib.util, sys, sceua; assert importlib.util.find_spec("scipy") is None; assert sceua.__version__ == sys.argv[1], sceua.__version__; r = sceua.minimize(lambda x: float((x[0]-0.3)**2), [(-2, 2)], seed=0); assert r.success and r.fun < 1e-8' \
+            "${GITHUB_REF_NAME#v}"
+        done
+
   release-notes:
     name: Create release notes
-    needs: build
+    needs: [smoke-test]
     runs-on: ubuntu-latest
     permissions:
       actions: write # dispatch docs.yml
@@ -54,37 +155,9 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
 
-  build:
-    name: Build distribution
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 0 # hatch-vcs reads tags for the version
-        persist-credentials: false
-    # A tag pushed by hand on a commit outside main stops here, before any release or upload.
-    - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      with:
-        enable-cache: false # no cache poisoning in a publishing pipeline
-    - run: uv build
-    # Each distribution installs alone, imports, and carries the tag's version.
-    - run: |
-        for dist in dist/*.whl dist/*.tar.gz; do
-          uv run --isolated --no-project --with "$dist" python -c \
-            'import sys, sceua as w; assert w.__version__ == sys.argv[1], w.__version__' \
-            "${GITHUB_REF_NAME#v}"
-        done
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: dist
-        path: dist/
-
   publish:
     name: Publish to PyPI
-    needs: [build, release-notes]
+    needs: [smoke-test, release-notes]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -95,7 +168,8 @@ jobs:
     - name: Download distribution artifacts
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: dist
+        pattern: '*'
+        merge-multiple: true
         path: dist/
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
