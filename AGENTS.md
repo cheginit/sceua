@@ -1,7 +1,9 @@
 # Contributing
 
 Conventions for human contributors and AI coding agents working in this repository. The
-docs site renders this file as its contributing guide.
+docs site renders this file as its contributing guide. Everyone taking part in the
+project follows the
+[code of conduct](https://github.com/cheginit/sceua/blob/main/CODE_OF_CONDUCT.md).
 
 ## Project
 
@@ -46,35 +48,47 @@ One-line summaries of the decisions any code change can break. The IDs point int
 - A run stops when neither the best value nor the population median beats its record for
     `max_tolerant_iter` iterations, or when every parameter's range is below
     `x_tolerance` of its bounds (D-14, D-15).
+- `pixi.lock` is committed, CI pins `pixi-version` equal to `requires-pixi`, and CI
+    installs with `locked: true` (D-19).
 - Python packages come from PyPI. `[tool.pixi.dependencies]` holds only system libraries
     (D-11).
+- `__init__.py` exports through `_LAZY_IMPORTS` and `__getattr__`, and each module in
+    `src/` lists its module-level imports in `__lazy_modules__` (D-18).
+- Rust follows the Google Rust style guide: `clippy.toml`, `[workspace.lints.clippy]` in
+    `Cargo.toml`, and `.agents/skills/rust-style/SKILL.md` (D-17).
 
 ## Commands
 
 Install [pixi](https://pixi.sh) and run everything through it; each environment is
-created on first use. Never call bare `pytest`, `python`, or `pyright`.
+created on first use. Never call bare `pytest`, `python`, or `pyright`. Rust checks run
+through `cargo`.
 
-| Task                       | Command                             |
-| -------------------------- | ----------------------------------- |
-| Lint (pre-commit)          | `pixi r lint`                       |
-| Dependency audit           | `pixi r audit`                      |
-| Type check                 | `pixi r typecheck`                  |
-| Test (3.13)                | `pixi r -e test313 test`            |
-| Test (3.15)                | `pixi r -e test315 test`            |
-| Coverage report / HTML     | `pixi r -e test315 report` / `html` |
-| Benchmarks (CodSpeed)      | `pixi r benchmark`                  |
-| Run Python                 | `pixi r -e dev python ...`          |
-| Spell check (writes fixes) | `pixi r spell`                      |
-| Changelog preview          | `pixi r changelog`                  |
-| Docs, strict build         | `pixi r docs`                       |
-| Docs, live preview         | `pixi r docs-serve`                 |
-| Notebooks, sync and run    | `pixi r nb-run`                     |
-| Notebooks, pair a new one  | `pixi r nb-pair`                    |
+| Task                       | Command                                                 |
+| -------------------------- | ------------------------------------------------------- |
+| Lint (pre-commit)          | `pixi r lint`                                           |
+| Dependency audit           | `pixi r audit`                                          |
+| Type check                 | `pixi r typecheck`                                      |
+| Test (3.13)                | `pixi r -e test313 test`                                |
+| Test (3.15)                | `pixi r -e test315 test`                                |
+| Coverage report / HTML     | `pixi r -e test315 report` / `html`                     |
+| Benchmarks (CodSpeed)      | `pixi r benchmark`                                      |
+| Run Python                 | `pixi r -e dev python ...`                              |
+| Spell check (writes fixes) | `pixi r spell`                                          |
+| Changelog preview          | `pixi r changelog`                                      |
+| Docs, strict build         | `pixi r docs`                                           |
+| Docs, live preview         | `pixi r docs-serve`                                     |
+| Notebooks, sync and run    | `pixi r nb-run`                                         |
+| Notebooks, pair a new one  | `pixi r nb-pair`                                        |
+| Update pre-commit hooks    | `pixi r pcupdate`                                       |
+| Rust format check          | `cargo fmt --check`                                     |
+| Rust lint                  | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust tests                 | `cargo test --workspace`                                |
 
 Environments: `dev`, `test313`, `test315`, `typecheck`, `benchmark`, `lint`, `docs`.
 
 A change is done when lint, typecheck, and the tests on both test313 and test315 pass,
-plus `pixi r docs` when it touches `docs/`, `README.md`, or `zensical.toml`.
+plus the three Rust checks when it touches `crates/`, `Cargo.toml`, or `clippy.toml`,
+and `pixi r docs` when it touches `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`.
 `.github/workflows/ci.yml` runs the first three, and `.github/workflows/docs.yml` builds
 the site on every PR and deploys `main` to GitHub Pages.
 
@@ -85,6 +99,13 @@ before and after on fixed problems and seeds, with the prediction written down f
 
 ## Code style
 
+- Rust: `cargo fmt` defaults, `clippy.toml`, and the Google Rust style clippy lints
+    (`fn_params_excessive_bools`, `missing_assert_message`, `missing_errors_doc`,
+    `missing_panics_doc`, `must_use_candidate`, `needless_for_each`,
+    `needless_pass_by_value`, `string_add`, `undocumented_unsafe_blocks`, `unwrap_used`,
+    `wildcard_imports`) set to `"warn"` in `Cargo.toml`. Before writing or reviewing
+    Rust, read `.agents/skills/rust-style/SKILL.md`, the Google style rules no lint
+    checks.
 - Python >= 3.13, with `from __future__ import annotations` in every file outside
     `docs/examples/`.
 - ruff with 100-character lines and `select = ["ALL"]`; pyright in strict mode. Both are
@@ -97,14 +118,23 @@ before and after on fixed problems and seeds, with the prediction written down f
 - `addopts` sets `--cov-append` and coverage runs in parallel mode, so coverage
     accumulates across runs. Delete `.coverage` and any `.coverage.*` files before
     trusting a number.
-- pyright checks only `src/`, so a green `typecheck` says nothing about `tests/`.
+- pyright checks only `src/`, so a green `typecheck` says nothing about `tests/`,
+    `scripts/`, or the notebooks.
 - `pixi r lint` runs vulture at 80% confidence, which catches only unused imports,
     unused function arguments, and unreachable code. Unused functions, classes, and
     local variables score 60% and pass.
 - ruff auto-inserts `from __future__ import annotations`.
-- mdformat rewraps markdown to 88 columns during `pixi r lint`. pre-commit's
-    `--all-files` sees only git-tracked files, so `pixi r lint` runs
-    `scripts/lint_untracked.py` after it to lint untracked, non-ignored files by name.
+- mdformat rewraps markdown to 88 columns during `pixi r lint`, keeping YAML front
+    matter unwrapped (`--wrap-front-matter 0`). pre-commit's `--all-files` sees only
+    git-tracked files, so `pixi r lint` runs `scripts/lint_untracked.py` after it to
+    lint untracked, non-ignored files by name.
+- `pixi r lint` also runs `scripts/lock_sdists.py`, which fails when `pixi.lock` pins a
+    PyPI sdist outside its `ALLOWED` set. A new sdist gets a platform floor in
+    `[tool.pixi.workspace] platforms` or an `ALLOWED` entry with its reason.
+- The flake8-lazy hook checks only `src/`: it skips `tests/`, `docs/`, `scripts/`,
+    `conftest.py`, and `.agents/`.
+- After a change to an environment's Python version, a local environment can keep stale
+    packages and miss their entry points. Run `pixi reinstall -e <env>`.
 - `docs/index.md` only includes `README.md`, and `docs/contributing.md` only includes
     this file. Edit the source files. Links in both must be absolute URLs: a relative
     link resolves against the site, where its target does not exist, and the strict
@@ -123,33 +153,48 @@ before and after on fixed problems and seeds, with the prediction written down f
 - Each notebook gets a card in `docs/examples/index.md` with a thumbnail in
     `docs/examples/images/`, following the existing card. The strict build fails if a
     card links to a notebook that does not exist.
+- `pixi r docs` also writes the git-ignored `docs/roadmap.md` from the GitHub milestones
+    and issues and `docs/whats-new.md` from the GitHub releases, so a docs build fails
+    without network access. The repository comes from `GITHUB_REPOSITORY`, else from the
+    `origin` remote. Past the anonymous limit of 60 requests an hour, set
+    `GITHUB_TOKEN`.
+- `docs/.nav.yml` orders the site nav. A page it omits still appears at the end of its
+    section, so list a new page where it belongs.
 - `pixi r nb-sync` and `pixi r nb-pair` copy whichever of a notebook and its script has
     the newer modification time over the other. A checkout or rebase resets those times,
     so an edit can be overwritten by the stale side. Regenerate the stale side
     explicitly, for example
     `pixi r -e dev jupytext --to py:percent docs/examples/<name>.ipynb`.
-- Skills live in `.agents/skills/`. `.claude/skills` is a symlink to it for Claude Code,
-    which does not read `.agents/`.
-- A ruleset on `main` names its required checks by job: `Test (test313)`,
-    `Test (test315)`, `typecheck`, and `lint` from `ci.yml`, and `build` from
-    `docs.yml`. Renaming a job or a matrix environment leaves the old name unreported,
-    so the renaming PR and every PR after it wait forever. Swap the name in the ruleset
-    as that PR merges.
+- Skills live in `.agents/skills/`, `.claude/skills` is a symlink to it for Claude Code,
+    and `.claude/rules/rust-style.md` points Claude Code to the Rust skill when it opens
+    a `.rs` file. The rest of `.agents/` and `.claude/` is git-ignored for local notes,
+    drafts, and review output. `CLAUDE.md` and `CLAUDE.local.md` are git-ignored for
+    personal instructions. Claude Code skips this file when either exists in the working
+    directory or a parent, so a personal one starts with `@AGENTS.md`.
+- A ruleset on `main` names its required checks by job: the
+    `Test (<environment>, <runner>)` jobs, the `Install dev (<runner>)` jobs,
+    `typecheck`, and `lint` from `ci.yml`, and `build` from `docs.yml`. Renaming a job
+    or a matrix entry leaves the old name unreported, so the renaming PR and every PR
+    after it wait forever. Swap the name in the ruleset as that PR merges.
 
 ## Git
 
 - Conventional Commits: `<type>[optional scope]: <description>`, with type one of
     `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
+    A breaking change takes `!` after the type or a `BREAKING CHANGE:` footer.
 - Subject under 72 characters, imperative mood.
+- git-cliff groups `feat` under Added, `fix` and `revert` under Fixed, and `perf`,
+    `refactor`, and `style` under Changed, and leaves the other types out of the release
+    notes.
 - Every change reaches `main` through a PR from its own branch, named
     `<type>/<short-description>` (`fix/nan-best-point`).
 - PRs fill in `.github/pull_request_template.md`, and name the issue they finish with
     `Closes #N`.
-- The GitHub releases page and the site's Changelog page are the changelog. git-cliff
-    writes both from the commit messages and tag messages (D-13, D-16), so there is no
-    `CHANGELOG.md` to edit. `pixi r docs` writes `docs/changelog.md`, which git ignores.
-- `pixi r release v<version> [notes-file]` tags and pushes that tag, which publishes to
-    PyPI (D-13). Run it only when a maintainer asks.
+- The GitHub releases page and the site's What's New page are the changelog. git-cliff
+    writes the release notes from the commit messages and tag messages (D-13, D-20), so
+    there is no `CHANGELOG.md` to edit.
+- `pixi r release v<version> [notes-file]` tags a commit already on `origin/main` and
+    pushes that tag, which publishes to PyPI (D-13). Run it only when a maintainer asks.
 
 ## Writing style
 

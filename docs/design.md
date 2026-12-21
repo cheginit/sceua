@@ -11,6 +11,9 @@ design change and update it in the same change that makes or reverses a decision
 - A new decision gets a `D-` entry with its date. A mistake worth not repeating gets an
     `L-` entry that names the test or CI job catching it, since a comment or a manual
     step fires on nothing.
+- Record a decision only when it is hard to reverse: a public name, a wire format, a
+    dependency, or a rule other code relies on. A choice that one commit can undo
+    without breaking a caller gets no entry.
 - To reverse a decision, set the old entry's status to `superseded by D-NN` and keep its
     text. The record of what was tried is the point of this page.
 - An answered question (`Q-`) becomes a `D-` entry, and the question's status becomes
@@ -297,7 +300,7 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
 
 ### D-16: The site renders the release history as its Changelog page
 
-- **Status:** accepted.
+- **Status:** superseded by D-20.
 - **Date:** 2026-11-02.
 - **Decision:** `pixi r docs` runs git-cliff with D-13's configuration over the whole
     history and writes the git-ignored `docs/changelog.md`: every release newest first,
@@ -316,6 +319,73 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     Pre-release tags get no entry, so their changes stay under Unreleased until the
     final release. v0.1.0 predates Conventional Commits, so a template fallback for a
     first release with no listed changes writes its entry, "Initial release."
+
+### D-17: Rust style follows Google's Rust guide, enforced by tools first
+
+- **Status:** accepted.
+- **Date:** 2026-12-21.
+- **Decision:** `clippy.toml` and the `[workspace.lints.clippy]` table in `Cargo.toml`
+    (`fn_params_excessive_bools`, `missing_assert_message`, `missing_errors_doc`,
+    `missing_panics_doc`, `must_use_candidate`, `needless_for_each`,
+    `needless_pass_by_value`, `string_add`, `undocumented_unsafe_blocks`, `unwrap_used`,
+    `wildcard_imports` set to `"warn"`, plus `allow-unwrap-in-tests = true` and
+    `std::panic::catch_unwind` disallowed) enforce the mechanical rules of the
+    [Google Rust style guide](https://google.github.io/styleguide/rustguide.html).
+    `.agents/skills/rust-style/SKILL.md` holds the judgment rules, and
+    `.claude/rules/rust-style.md` points Claude Code to it on any `.rs` file. Release
+    builds strip symbols via `[profile.release] strip = true` in `Cargo.toml` so
+    CodSpeed can keep symbols with `CARGO_PROFILE_RELEASE_STRIP=false`.
+- **Why:** Matching CatSmoothing's D-16 and D-25. A lint costs no agent context and
+    fails CI, while the skill loads only when working on Rust.
+- **Rejected:** Copying the full Google Rust guide into always-on context, and setting
+    `strip` in `[tool.maturin]`, which overrides the Cargo profile in CodSpeed runs.
+
+### D-18: Lazy loading through `__getattr__` and `__lazy_modules__`
+
+- **Status:** accepted.
+- **Date:** 2026-12-21.
+- **Decision:** `src/sceua/__init__.py` exports `Result` and `minimize` through
+    `_LAZY_IMPORTS` and `__getattr__` (with `TYPE_CHECKING` imports for pyright and an
+    `EAGER_IMPORT` override). Modules in `src/sceua/` list their module-level imports in
+    `__lazy_modules__`, checked by the `flake8-lazy` pre-commit hook. `src/sceua/`
+    carries a `py.typed` marker.
+- **Why:** Matches template-pixi-project D-03 so `import sceua` avoids eagerly loading
+    NumPy or SciPy before first use and stays ready for Python 3.15 lazy imports.
+- **Rejected:** ruff's `TID254` (`require-lazy`), which flags load-time imports that
+    `flake8-lazy` keeps eager on purpose.
+
+### D-19: CI pins pixi, tests locked environments across platforms, and guards sdists
+
+- **Status:** accepted.
+- **Date:** 2026-12-21.
+- **Decision:** Every `prefix-dev/setup-pixi` step pins `pixi-version` (`v0.87.0`, equal
+    to `requires-pixi` in `[tool.pixi.workspace]`) and passes `locked: true`, and every
+    `actions/checkout` step sets `persist-credentials: false`. CI runs `test313`,
+    `test315`, and `dev-install` across `ubuntu-latest`, `macos-latest`, and
+    `windows-latest`. `pixi r lint` runs `scripts/lock_sdists.py` to fail when
+    `pixi.lock` pins a PyPI sdist outside `ALLOWED`. `pixi r audit` checks all
+    dependency groups via `pysentry-rs . --fail-on low`.
+- **Why:** Matches template-pixi-project D-01, D-05, and D-07, keeps CI reproducible
+    across all three target platforms ahead of compiled Rust wheels, and catches locked
+    source builds before users hit them.
+- **Limits:** Dependabot updates action SHAs on a monthly schedule with a 7-day cooldown
+    and leaves `pixi-version` alone, so a pixi upgrade bumps both `requires-pixi` and
+    the workflows together.
+
+### D-20: Docs nav via `docs/.nav.yml` with GitHub Roadmap and What's New pages
+
+- **Status:** accepted; supersedes D-16.
+- **Date:** 2026-12-21.
+- **Decision:** `zensical.toml` enables `awesome-nav` and `docs/.nav.yml` orders the
+    navigation. `pixi r docs` runs `scripts/roadmap.py` and `scripts/whats_new.py` to
+    write git-ignored `docs/roadmap.md` and `docs/whats-new.md` from GitHub milestones
+    and releases. `.github/workflows/docs.yml` runs daily on a schedule with
+    `GITHUB_TOKEN` and `release.yml` triggers it after publishing a release.
+- **Why:** Matches template-pixi-project D-04, removes `git-cliff` from the `docs`
+    environment, keeps pre-releases visible in What's New, and shows milestone progress
+    on the site.
+- **Limits:** `pixi r docs` requires network access for the GitHub API; set
+    `GITHUB_TOKEN` past the anonymous 60 requests/hour limit.
 
 ## Lessons
 
