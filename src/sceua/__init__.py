@@ -7,7 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from sceua.sceua import Result, minimize
+    from sceua.sceua import CCallback, Result, minimize
 
 try:
     __version__ = version("sceua")
@@ -15,11 +15,13 @@ except PackageNotFoundError:
     __version__ = "999"
 
 _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
+    "CCallback": ("sceua.sceua", "CCallback"),
     "Result": ("sceua.sceua", "Result"),
     "minimize": ("sceua.sceua", "minimize"),
 }
 
 __all__ = [
+    "CCallback",
     "Result",
     "__version__",
     "minimize",

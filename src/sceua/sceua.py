@@ -1,4 +1,4 @@
-"""An implementation of SCE-UA Algorithm for single-objective optimization.
+"""Shuffled Complex Evolution (SCE-UA) global optimization backed by Rust ``sceua._core``.
 
 References
 ----------
@@ -25,24 +25,73 @@ References
 
 from __future__ import annotations
 
-__lazy_modules__ = ["concurrent.futures", "numbers", "numpy", "scipy.stats"]
+__lazy_modules__ = ["hashlib", "math", "numpy", "os", "sceua"]
 
-from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import math
+import os
 from dataclasses import dataclass
-from numbers import Number
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.stats import qmc
+
+from sceua import _core
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from numpy.typing import NDArray
 
     FloatArray = NDArray[np.floating[Any]]
-    IntArray = NDArray[np.integer[Any]]
     FuncType = Callable[[FloatArray, Any], float] | Callable[[FloatArray], float]
+    MapCallable = Callable[[Callable[[Any], Any], Iterable[Any]], Iterable[Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class CCallback:
+    """A compiled objective function, given by its address and C signature.
+
+    Attributes
+    ----------
+    ptr : int
+        Non-zero address of a C-ABI function matching ``signature``.
+    signature : str
+        C signature of the function, one of ``"int (const double *, size_t, double *, void *)"``,
+        ``"int (const double *, size_t, size_t, double *, void *)"``,
+        ``"double (const double *, int, void *)"``, or
+        ``"double (const double *, size_t, void *)"``.
+    user_data : int
+        Address passed to the function as ``void *user_data``, defaults to ``0``.
+    owner : object, optional
+        Python object that owns the function, such as a Numba ``CFunc`` or a ``ctypes``
+        library, kept alive until the run ends.
+    """
+
+    ptr: int
+    signature: str = "int (const double *, size_t, double *, void *)"
+    user_data: int = 0
+    owner: object | None = None
+
+    def __post_init__(self) -> None:
+        valid = {
+            _core.SIG_SCALAR_ERR,
+            _core.SIG_BATCH_ERR,
+            _core.SIG_SCALAR_INT,
+            _core.SIG_SCALAR_USIZE,
+        }
+        if isinstance(self.ptr, bool) or not isinstance(self.ptr, int) or self.ptr <= 0:
+            msg = "CCallback.ptr must be a positive integer function pointer address"
+            raise ValueError(msg)
+        if (
+            isinstance(self.user_data, bool)
+            or not isinstance(self.user_data, int)
+            or self.user_data < 0
+        ):
+            msg = "CCallback.user_data must be a non-negative integer address"
+            raise ValueError(msg)
+        if self.signature not in valid:
+            msg = f"unsupported CCallback signature {self.signature!r}; expected one of {sorted(valid)}"
+            raise ValueError(msg)
 
 
 @dataclass
@@ -58,16 +107,17 @@ class Result:
     nit : int
         Number of iterations.
     nfev : int
-        Number of function evaluations.
+        Number of parameter sets evaluated.
     message : str
         Message describing the termination reason.
     success : bool
-        Whether the optimization was successful; ``False`` when the objective
-        returned NaN at every evaluated point.
+        ``True`` when ``fun`` is finite.
     xv : numpy.ndarray
-        All evaluated parameter sets.
+        All evaluated parameter sets (empty shape ``(0, n_dim)`` when
+        ``record_history=False``).
     funv : numpy.ndarray
-        Function values for all evaluated parameter sets.
+        Function values for all evaluated parameter sets (empty when
+        ``record_history=False``).
     """
 
     x: FloatArray
@@ -80,292 +130,209 @@ class Result:
     funv: FloatArray
 
 
-def _generate_population(
-    lo_bounds: FloatArray,
-    up_bounds: FloatArray,
-    n: int,
-    x0: FloatArray | list[tuple[float, ...]] | None,
-    rng: np.random.Generator,
-) -> FloatArray:
-    """Initialize population using Latin Hypercube Sampling."""
-    n_dim = len(lo_bounds)
+class _EvalWithArgs:
+    """Picklable adapter binding positional ``args`` after ``x`` for process pools."""
 
-    if x0 is None:
-        x0 = np.empty((0, n_dim))
-    else:
-        # Float dtype, else offspring written into an integer population get truncated.
-        x0 = np.atleast_2d(np.asarray(x0, dtype=np.float64))
-        if x0.shape[1] != n_dim:
-            msg = f"x0 must have shape (n, {n_dim})"
-            raise ValueError(msg)
-        if np.any((x0 < lo_bounds) | (x0 > up_bounds)):
-            msg = "x0 must lie within bounds"
-            raise ValueError(msg)
+    __slots__ = ("args", "func")
 
-    remaining = max(0, n - len(x0))
-    if remaining == 0:
-        return x0[:n]
+    def __init__(self, func: Callable[..., Any], args: tuple[Any, ...]) -> None:
+        self.func = func
+        self.args = args
 
-    x_samples = qmc.LatinHypercube(n_dim, rng=rng).random(remaining)
-    x_samples = qmc.scale(x_samples, lo_bounds, up_bounds)
-    return np.vstack([x0, x_samples]) if len(x0) > 0 else x_samples
+    def __call__(self, x: FloatArray) -> Any:
+        return self.func(x, *self.args)
 
 
-def _parse_bounds(bounds: Sequence[tuple[float, float]]) -> tuple[FloatArray, FloatArray]:
-    """Split ``bounds`` into lower and upper arrays, checking that each lower is below its upper."""
-    try:
-        lo_bounds, up_bounds = np.atleast_2d(bounds).T
-    except ValueError as e:
-        msg = "Bounds must be a sequence of (min, max) pairs."
-        raise ValueError(msg) from e
-    if np.any(lo_bounds >= up_bounds):
-        msg = "Lower bounds must be less than upper bounds."
+def _is_pycapsule(obj: object) -> bool:
+    return type(obj).__name__ == "PyCapsule" and type(obj).__module__ == "builtins"
+
+
+def _extract_capsule(obj: object) -> object | None:
+    if _is_pycapsule(obj):
+        return obj
+    # scipy.LowLevelCallable overrides indexing to raise, so read item 0 through tuple. That
+    # capsule holds the function, its signature, and the user data as the capsule context.
+    if isinstance(obj, tuple) and type(obj).__name__ == "LowLevelCallable":
+        return tuple.__getitem__(obj, 0)
+    return None
+
+
+def _parse_bounds(bounds: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    if len(bounds) == 0:
+        msg = "bounds must not be empty."
         raise ValueError(msg)
-    return lo_bounds, up_bounds
+    parsed: list[tuple[float, float]] = []
+    for dim, pair in enumerate(bounds):
+        try:
+            lo_raw, up_raw = pair
+        except (TypeError, ValueError) as e:
+            msg = "Bounds must be a sequence of (min, max) pairs."
+            raise ValueError(msg) from e
+        lo, up = float(lo_raw), float(up_raw)
+        if not (math.isfinite(lo) and math.isfinite(up)):
+            msg = f"Bound at dimension {dim} must be finite, got ({lo}, {up})."
+            raise ValueError(msg)
+        if lo >= up:
+            msg = "Lower bounds must be less than upper bounds."
+            raise ValueError(msg)
+        if not math.isfinite(up - lo):
+            msg = f"Bound span at dimension {dim} overflows finite float64."
+            raise ValueError(msg)
+        parsed.append((lo, up))
+    return parsed
 
 
-def _complex_sizes(
-    n_complexes: int | None, n_points_complex: int | None, n_dim: int
-) -> tuple[int, int]:
-    """Fill in the number of complexes and points per complex, following the literature."""
-    if (isinstance(n_complexes, Number) and n_complexes < 2) or n_complexes is None:
-        n_complexes = min(max(2, int(np.log2(n_dim)) + 5), 15)
-    n_points_complex = 2 * n_complexes + 1 if n_points_complex is None else n_points_complex
+def _parse_x0(
+    x0: FloatArray | Sequence[Sequence[float]] | None,
+    bounds: list[tuple[float, float]],
+) -> NDArray[np.float64] | None:
+    if x0 is None:
+        return None
+    # A copy is always aligned, which the Rust array view requires.
+    arr = np.array(x0, dtype=np.float64, ndmin=2, order="C")
+    n_dim = len(bounds)
+    if arr.ndim != 2 or arr.shape[1] != n_dim:
+        msg = f"x0 must have shape (n, {n_dim})"
+        raise ValueError(msg)
+    if not np.all(np.isfinite(arr)):
+        msg = "x0 must contain only finite values"
+        raise ValueError(msg)
+    lo = np.array([b[0] for b in bounds], dtype=np.float64)
+    up = np.array([b[1] for b in bounds], dtype=np.float64)
+    if np.any((arr < lo) | (arr > up)):
+        msg = "x0 must lie within bounds"
+        raise ValueError(msg)
+    return arr
+
+
+def _seed_to_bytes(seed: int | None) -> bytes:
+    if seed is None:
+        return os.urandom(32)
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)):
+        msg = f"seed must be a non-negative int or None, got {type(seed).__name__}"
+        raise TypeError(msg)
+    seed = int(seed)
+    if seed < 0:
+        msg = f"seed must be non-negative, got {seed}"
+        raise ValueError(msg)
+    n_bytes = max(1, (seed.bit_length() + 7) // 8)
+    return hashlib.sha256(seed.to_bytes(n_bytes, "little")).digest()
+
+
+def _check_int(value: int, name: str, minimum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        msg = f"{name} must be an int, got {type(value).__name__}"
+        raise TypeError(msg)
+    value = int(value)
+    if value < minimum:
+        msg = f"{name} must be at least {minimum}, got {value}"
+        raise ValueError(msg)
+    limit = np.iinfo(np.intp).max
+    if value > limit:
+        msg = f"{name} must be at most {limit}, got {value}"
+        raise ValueError(msg)
+    return value
+
+
+def _validate_options(
+    *,
+    n_dim: int,
+    n_complexes: int | None,
+    n_points_complex: int | None,
+    alpha: float,
+    beta: float,
+    max_evals: int,
+    max_iter: int,
+    max_tolerant_iter: int,
+    x_tolerance: float,
+    pca_freq: int,
+    pca_tol: float,
+    max_workers: int,
+) -> tuple[int | None, int | None]:
+    if n_complexes is not None:
+        n_complexes = _check_int(n_complexes, "n_complexes", 2)
+    if n_points_complex is not None:
+        n_points_complex = _check_int(n_points_complex, "n_points_complex", 1)
+    _check_int(max_iter, "max_iter", 0)
+    _check_int(max_tolerant_iter, "max_tolerant_iter", 1)
+    _check_int(pca_freq, "pca_freq", 1)
+    _check_int(max_workers, "max_workers", 1)
+    _check_int(max_evals, "max_evals", 1)
+
+    if not math.isfinite(alpha) or not math.isfinite(beta):
+        msg = "alpha and beta must be finite"
+        raise ValueError(msg)
+    if not math.isfinite(x_tolerance) or x_tolerance < 0.0:
+        msg = f"x_tolerance must be finite and non-negative, got {x_tolerance}"
+        raise ValueError(msg)
+    if not math.isfinite(pca_tol) or pca_tol < 0.0:
+        msg = f"pca_tol must be finite and non-negative, got {pca_tol}"
+        raise ValueError(msg)
+
+    resolved_c = min(max(2, int(math.log2(n_dim)) + 5), 15) if n_complexes is None else n_complexes
+    resolved_m = 2 * resolved_c + 1 if n_points_complex is None else n_points_complex
+    n_pop = resolved_c * resolved_m
+    if max_evals < n_pop:
+        msg = (
+            f"max_evals ({max_evals}) must be at least the population size, "
+            f"n_complexes * n_points_complex = {n_pop}"
+        )
+        raise ValueError(msg)
     return n_complexes, n_points_complex
 
 
-def _evaluate(
-    func: Callable[[FloatArray], float], population: FloatArray, max_workers: int
-) -> FloatArray:
-    """Evaluate every point of ``population``, in a thread pool when ``max_workers > 1``."""
-    if max_workers > 1:
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            values = list(executor.map(func, population))
-    else:
-        values = [func(x) for x in population]
-    # Float dtype, else integer initial values would truncate later scores.
-    return np.asarray(values, dtype=np.float64)
-
-
-def _improves(value: float, current: float) -> bool:
-    """Whether ``value`` beats ``current``, with NaN worse than any number."""
-    if np.isnan(current):
-        return not np.isnan(value)
-    return bool(value < current)
-
-
-def _parameters_converged(
-    pop_x: FloatArray, *, lo_bounds: FloatArray, up_bounds: FloatArray, x_tolerance: float
-) -> bool:
-    """Whether every parameter's range across ``pop_x`` is below ``x_tolerance`` of its bounds."""
-    return bool(np.max(np.ptp(pop_x, axis=0) / (up_bounds - lo_bounds)) < x_tolerance)
-
-
-@dataclass
-class _Progress:
-    """Iterations since the best value or the population median last beat its record."""
-
-    best: float
-    median: float
-    stalled: int = 0
-
-    @staticmethod
-    def _stats(pop_f: FloatArray) -> tuple[float, float]:
-        # NaN ranks worst, so both statistics stay defined while some points are NaN.
-        # Halving keeps a two-value average near the float limit finite, and is exact
-        # except for subnormals.
-        half = np.where(np.isnan(pop_f), np.inf, pop_f) / 2
-        return float(2 * half.min()), float(2 * np.median(half))
-
-    @classmethod
-    def start(cls, pop_f: FloatArray) -> _Progress:
-        return cls(*cls._stats(pop_f))
-
-    def update(self, pop_f: FloatArray) -> None:
-        """Compare the best value and the median of ``pop_f`` with their records."""
-        best, median = self._stats(pop_f)
-        best_gain = _improves(best, self.best)
-        median_gain = _improves(median, self.median)
-        self.best = best if best_gain else self.best
-        self.median = median if median_gain else self.median
-        self.stalled = 0 if best_gain or median_gain else self.stalled + 1
-
-
-def _evolve_complexes(
-    func: FuncType,
-    args: tuple[Any, ...],
-    population: FloatArray,
-    func_values: FloatArray,
-    complex_indices: IntArray,
+def _validate_native_mode(
+    kind: str,
     *,
-    lo_bounds: FloatArray,
-    up_bounds: FloatArray,
-    rng: np.random.Generator,
-    alpha: float,
-    beta: float,
-) -> None:
-    """Competitive Complex Evolution (CCE) for a given complex.
-
-    Includes improvements:
-    1. Adaptive smoothing parameter (theta) based on problem scale
-    2. Best solution is included in every complex
-    """
-    # A lone point has no centroid to reflect through.
-    if len(complex_indices) < 2:
-        return
-
-    # Determine theta following the suggesion
-    # from https://github.com/sambo-optimization/sambo
-    # which is based on https://onlinelibrary.wiley.com/doi/10.1002/hyp.7082
-    theta = np.interp(
-        np.log10(np.ptp(np.c_[lo_bounds, up_bounds], axis=1).max()), (2, 5), (0.2, 0.5)
-    )
-
-    # Extract complex from population
-    complex_population = population[complex_indices].copy()
-    complex_values = func_values[complex_indices].copy()
-
-    # Best and worst indices
-    best_idx, worst_idx = 0, -1
-
-    # Calculate centroid excluding worst point
-    centroid = np.mean(complex_population[:worst_idx], axis=0)
-    reflection = centroid + alpha * (centroid - complex_population[worst_idx])
-    # Apply smoothing with best solution (Beven, 2006 - doi:10.1002/hyp.7082)
-    reflection = (1 - theta) * reflection + theta * complex_population[best_idx]
-    reflection = np.clip(reflection, lo_bounds, up_bounds)
-    reflection_value = func(reflection, *args)
-
-    # If reflection is better than worst, replace worst point
-    if _improves(reflection_value, complex_values[worst_idx]):
-        complex_population[worst_idx] = reflection
-        complex_values[worst_idx] = reflection_value
-    else:
-        contraction = complex_population[worst_idx] + beta * (
-            centroid - complex_population[worst_idx]
-        )
-        # Apply smoothing with best solution
-        contraction = (1 - theta) * contraction + theta * complex_population[best_idx]
-        contraction = np.clip(contraction, lo_bounds, up_bounds)
-        contraction_value = func(contraction, *args)
-
-        # If contraction is better than worst, replace worst point
-        if _improves(contraction_value, complex_values[worst_idx]):
-            complex_population[worst_idx] = contraction
-            complex_values[worst_idx] = contraction_value
-        else:
-            # Random point if both reflection and contraction fail
-            n_dim = len(lo_bounds)
-            random_point = lo_bounds + rng.random(n_dim) * (up_bounds - lo_bounds)
-            random_value = func(random_point, *args)
-            complex_population[worst_idx] = random_point
-            complex_values[worst_idx] = random_value
-
-    sorted_indices = np.argsort(complex_values)
-    complex_population = complex_population[sorted_indices]
-    complex_values = complex_values[sorted_indices]
-
-    population[complex_indices] = complex_population
-    func_values[complex_indices] = complex_values
-
-
-def _pca_recovery(
-    func: FuncType,
     args: tuple[Any, ...],
-    population: FloatArray,
-    func_values: FloatArray,
+    workers: MapCallable | None,
+) -> str:
+    if args:
+        msg = f"`args` cannot be passed with a native {kind} callback."
+        raise ValueError(msg)
+    if workers is not None:
+        msg = f"`workers` cannot be combined with a native {kind} callback."
+        raise ValueError(msg)
+    return "native_raw" if kind == "CCallback" else "native_capsule"
+
+
+def _validate_mode(
+    func: object,
     *,
-    lo_bounds: FloatArray,
-    up_bounds: FloatArray,
-    tol: float,
-    rng: np.random.Generator,
-) -> bool:
-    """Recover lost dimensions in the population from https://doi.org/10.1029/2010WR009224.
-
-    Parameters
-    ----------
-    func : callable
-        Objective function, used to evaluate the moved points.
-    args : tuple
-        Extra arguments passed to ``func``.
-    population : numpy.ndarray
-        Current population of parameter vectors, sorted best first. Modified in place;
-        the best point is never moved.
-    func_values : numpy.ndarray
-        Objective values of ``population``, updated in place for the moved points.
-    lo_bounds, up_bounds : numpy.ndarray
-        Lower and upper bounds.
-    tol : float
-        Tolerance factor to decide if a dimension is lost, by comparing
-        each eigenvalue to ``tol * max(eigenvalue)``, with parameters scaled
-        to [0, 1] by the bounds.
-    rng : numpy.random.Generator
-        Random number generator.
-
-    Returns
-    -------
-    bool
-        Whether any point was moved.
-    """
-    n_indiv, n_dim = population.shape
-    # A single parameter has no direction to lose.
-    if n_indiv < 2 or n_dim < 2:
-        return False
-
-    # Bound-scaled units, so parameter units do not decide which direction looks lost.
-    span = up_bounds - lo_bounds
-    scaled = (population - lo_bounds) / span
-    eigenvalues, eigenvectors = np.linalg.eigh(np.cov(scaled, rowvar=False))
-    # eigh sorts eigenvalues in ascending order, so the first is the most collapsed direction.
-    if eigenvalues[0] >= tol * eigenvalues[-1]:
-        return False
-
-    direction = eigenvectors[:, 0]
-    n_to_perturb = max(1, int(0.1 * n_indiv))  # perturb 10% of individuals
-    indices = 1 + rng.choice(n_indiv - 1, n_to_perturb, replace=False)
-    for idx in indices:
-        step = 0.05 * rng.random()  # up to 5% of the bound range
-        shifted = np.clip(scaled[idx] + step * direction, 0.0, 1.0)
-        population[idx] = np.clip(lo_bounds + shifted * span, lo_bounds, up_bounds)
-        func_values[idx] = func(population[idx], *args)
-    return True
-
-
-def _update_population(
-    func: FuncType,
     args: tuple[Any, ...],
-    pop_x: FloatArray,
-    pop_f: FloatArray,
-    *,
-    iters: int,
-    pca_freq: int,
-    pca_tol: float,
-    rng: np.random.Generator,
-    lo_bounds: FloatArray,
-    up_bounds: FloatArray,
-    best_f: float,
-    best_x: FloatArray,
-) -> tuple[FloatArray, FloatArray, FloatArray, float]:
-    """Update population based on the best solution found so far and PCA recovery."""
-    idx = np.argsort(pop_f)
-    pop_x, pop_f = pop_x[idx], pop_f[idx]
-
-    # Check effective dimensionality from https://doi.org/10.1029/2010WR009224
-    if iters % pca_freq == 0 and _pca_recovery(
-        func, args, pop_x, pop_f, lo_bounds=lo_bounds, up_bounds=up_bounds, tol=pca_tol, rng=rng
-    ):
-        idx = np.argsort(pop_f)
-        pop_x, pop_f = pop_x[idx], pop_f[idx]
-
-    if _improves(pop_f[0], best_f):
-        best_x = pop_x[0].copy()
-        best_f = pop_f[0]
-
-    return pop_x, pop_f, best_x, best_f
+    max_workers: int,
+    vectorized: bool,
+    workers: MapCallable | None,
+) -> str:
+    if isinstance(func, CCallback):
+        return _validate_native_mode("CCallback", args=args, workers=workers)
+    if _extract_capsule(func) is not None:
+        return _validate_native_mode("PyCapsule", args=args, workers=workers)
+    if not callable(func):
+        if hasattr(func, "address"):
+            msg = (
+                "Bare native objects with `.address` are not accepted directly; "
+                "wrap them in `sceua.CCallback(obj.address, signature=..., owner=obj)`."
+            )
+            raise TypeError(msg)
+        msg = "`func` must be a callable function, CCallback, or PyCapsule."
+        raise TypeError(msg)
+    if workers is not None:
+        if not callable(workers):
+            msg = "`workers` must be a map-like callable."
+            raise TypeError(msg)
+        if max_workers > 1 or vectorized:
+            msg = "Cannot combine `workers` with `max_workers > 1` or `vectorized=True`."
+            raise ValueError(msg)
+        return "workers"
+    if vectorized and max_workers > 1:
+        msg = "Cannot combine `vectorized=True` with `max_workers > 1`."
+        raise ValueError(msg)
+    return "vectorized" if vectorized else "scalar"
 
 
 def minimize(
-    func: FuncType,
+    func: FuncType | CCallback | object,
     bounds: Sequence[tuple[float, float]],
     *,
     args: tuple[Any, ...] = (),
@@ -380,178 +347,219 @@ def minimize(
     seed: int | None = None,
     pca_freq: int = 1,
     pca_tol: float = 1e-3,
-    x0: FloatArray | list[tuple[float, ...]] | None = None,
+    x0: FloatArray | Sequence[Sequence[float]] | None = None,
     max_workers: int = 1,
+    vectorized: bool = False,
+    workers: MapCallable | None = None,
+    record_history: bool = True,
 ) -> Result:
-    """Minimize a function using an improved SCE-UA algorithm.
+    """Minimize a function with the SCE-UA algorithm.
 
     Parameters
     ----------
-    func : callable
-        The objective function to be minimized.
-        ``func(x, *args) -> float``
-        where ``x`` is an 1-D array with shape (n,) and args are positional arguments.
+    func : callable, CCallback, or PyCapsule
+        Objective function to minimize:
+
+        - Python scalar callable ``func(x, *args) -> float`` (1D float64 array ``x``).
+        - Vectorized callable ``func(X, *args) -> 1D array`` when ``vectorized=True``
+          (2D contiguous float64 array ``X`` of shape ``(k, n_dim)``).
+        - Native C callback via :class:`CCallback`, ``PyCapsule``, or
+          ``scipy.LowLevelCallable``, with a signature that :class:`CCallback` lists.
     bounds : sequence of tuples
-        Bounds for variables, (min, max) pairs for each element in ``x``.
+        Finite ``(min, max)`` pairs for each parameter with ``min < max``.
     args : tuple, optional
-        Extra arguments passed to the objective function, defaults to ``()``.
+        Extra positional arguments passed to Python callables. Rejected for native
+        callbacks.
     n_complexes : int, optional
-        Number of complexes, defaults to ``None`` (adaptive based on dimensionality).
+        Number of complexes (at least 2). Defaults to ``clamp(floor(log2(d)) + 5, 2, 15)``.
     n_points_complex : int, optional
-        Number of points in each complex. If ``None``, calculated automatically.
+        Number of points per complex (at least 1). Defaults to ``2 * n_complexes + 1``.
     alpha : float, optional
         Reflection coefficient, defaults to 1.0.
     beta : float, optional
         Contraction coefficient, defaults to 0.5.
     max_evals : int, optional
-        Maximum number of function evaluations, defaults to 50000. It must be at
-        least the population size, ``n_complexes * n_points_complex``. The budget is
-        checked once per iteration, so the last iteration can exceed it slightly.
+        Evaluation budget, checked once per iteration (at least the population size),
+        defaults to 50000.
     max_iter : int, optional
         Maximum number of iterations, defaults to 1000.
     max_tolerant_iter : int, optional
-        Maximum number of iterations in which neither the best objective value nor the
-        population's median value beats its record, defaults to 30. Scaling the objective
-        by a positive factor or shifting it leaves the stopping point unchanged, up to
-        floating-point resolution.
+        Number of iterations without a better best value or population median after which
+        a run stops, defaults to 30.
     x_tolerance : float, optional
-        Parameter convergence: the run stops once every parameter's range across the
-        population is below this fraction of its bound range, defaults to 1e-4. On a
-        smooth objective this test usually ends the run, and a parameter the objective
-        ignores can keep it from firing.
+        A run stops once every parameter's range is below this fraction of its bounds
+        (``0.0`` disables this stop), defaults to 1e-4.
     seed : int, optional
-        Random seed for reproducibility, defaults to ``None``.
+        Non-negative integer seed, defaults to ``None``. A seed gives a deterministic
+        objective the same result for any ``max_workers``.
     pca_freq : int, optional
-        Frequency of PCA recovery, defaults to 1, i.e., every iterations.
+        Number of iterations between checks for a population that has collapsed along a
+        direction (at least 1), defaults to 1.
     pca_tol : float, optional
-        Tolerance for PCA recovery, defaults to 1e-3.
-        This is the threshold for eigenvalues to be considered significant.
-        This threshold is used to apply PCA recovery based on the ratio of
-        eigenvalues to the maximum eigenvalue, i.e., ``eig / max(eig) < pca_tol``,
-        computed with each parameter scaled to [0, 1] by its bounds.
-    x0 : numpy.ndarray, optional
-        Initial parameter sets to evaluate, each within ``bounds``, defaults to ``None``.
+        The population counts as collapsed when the smallest eigenvalue of its covariance
+        is below this fraction of the largest (``0.0`` disables the check), defaults to
+        1e-3.
+    x0 : array-like, optional
+        Initial parameter vectors within ``bounds``, defaults to ``None``.
     max_workers : int, optional
-        Number of workers for parallel execution, defaults to 1 (no parallelism).
-        This is passed to the ``ThreadPoolExecutor``.
+        Number of threads that evaluate points, defaults to 1. The objective must be
+        thread-safe, and a Python one gains speed only if it releases the GIL. For any
+        other Python objective, use ``workers`` with a process pool.
+    vectorized : bool, optional
+        When ``True``, evaluate batches as 2D ``(k, n_dim)`` float64 arrays, defaults to
+        ``False``.
+    workers : callable, optional
+        Map-like callable that evaluates each batch, such as ``ProcessPoolExecutor.map``.
+        It must return one value per point, in the order of the points.
+    record_history : bool, optional
+        When ``False``, omit per-evaluation ``xv``/``funv`` history to save memory on
+        large budgets, defaults to ``True``.
 
     Returns
     -------
-    result : Result
-        The optimization result with the following fields:
-
-        - ``x`` : numpy.ndarray
-            The optimal parameters found.
-        - ``fun`` : float
-            Best function value corresponding to the best parameters.
-        - ``nit`` : int
-            Number of iterations.
-        - ``nfev`` : int
-            Number of function evaluations.
-        - ``message`` : str
-            Description of the termination reason.
-        - ``success`` : bool
-            Whether the optimizer exited successfully; ``False`` when the
-            objective returned NaN at every evaluated point.
-        - ``xv`` : numpy.ndarray
-            All parameter vectors that were evaluated.
-        - ``funv`` : numpy.ndarray
-            Function values for all evaluated parameter vectors.
+    Result
+        Optimization result containing ``x``, ``fun``, ``nit``, ``nfev``, ``message``,
+        ``success``, ``xv``, and ``funv``.
     """
-    if not callable(func):
-        msg = "`func` must be a callable function."
-        raise TypeError(msg)
-    lo_bounds, up_bounds = _parse_bounds(bounds)
+    mode = _validate_mode(
+        func, args=args, max_workers=max_workers, vectorized=vectorized, workers=workers
+    )
+    parsed_bounds = _parse_bounds(bounds)
+    n_complexes, n_points_complex = _validate_options(
+        n_dim=len(parsed_bounds),
+        n_complexes=n_complexes,
+        n_points_complex=n_points_complex,
+        alpha=alpha,
+        beta=beta,
+        max_evals=max_evals,
+        max_iter=max_iter,
+        max_tolerant_iter=max_tolerant_iter,
+        x_tolerance=x_tolerance,
+        pca_freq=pca_freq,
+        pca_tol=pca_tol,
+        max_workers=max_workers,
+    )
+    x0_arr = _parse_x0(x0, parsed_bounds)
+    seed_bytes = _seed_to_bytes(seed)
 
-    xv, funv = cast("list[FloatArray]", []), cast("list[float]", [])
-
-    def objective(x: FloatArray, *args: Any) -> float:
-        """Objective function wrapper to store evaluated points."""
-        nonlocal xv, funv
-        y = func(x, *args)
-        xv.append(x.copy())
-        funv.append(y)
-        return y
-
-    n_complexes, n_points_complex = _complex_sizes(n_complexes, n_points_complex, len(bounds))
-    rng = np.random.default_rng(seed)
-    n_pop = n_points_complex * n_complexes
-    if max_evals < n_pop:
-        msg = (
-            f"max_evals ({max_evals}) must be at least the population size, "
-            f"n_complexes * n_points_complex = {n_pop}"
+    if mode == "native_raw":
+        assert isinstance(func, CCallback)  # noqa: S101
+        raw = _core.minimize_native_raw(
+            func.ptr,
+            func.user_data,
+            func.signature,
+            parsed_bounds,
+            n_complexes,
+            n_points_complex,
+            float(alpha),
+            float(beta),
+            max_evals,
+            max_iter,
+            max_tolerant_iter,
+            float(x_tolerance),
+            seed_bytes,
+            pca_freq,
+            float(pca_tol),
+            x0_arr,
+            max_workers,
+            record_history,
+            vectorized,
         )
-        raise ValueError(msg)
-    pop_x = _generate_population(lo_bounds, up_bounds, n_pop, x0, rng)
-    pop_f = _evaluate(lambda x: objective(x, *args), pop_x, max_workers)
-
-    idx = np.argsort(pop_f)
-    pop_x, pop_f = pop_x[idx], pop_f[idx]
-    best_x, best_f = pop_x[0].copy(), pop_f[0]
-    progress = _Progress.start(pop_f)
-
-    iters = 0
-    message = "Maximum iterations reached"
-    n_evals = len(xv)
-    while n_evals < max_evals and iters < max_iter and progress.stalled < max_tolerant_iter:
-        # Create complex indices with best solution (index 0) in every complex
-        # based on a suggestion from https://github.com/sambo-optimization/sambo
-        # Index 0 is listed once: a duplicate would let the old best overwrite a new one.
-        complex_idx = (
-            np.unique(np.r_[0, np.arange(k, n_pop, n_complexes)]) for k in range(n_complexes)
+    elif mode == "native_capsule":
+        raw = _core.minimize_native_capsule(
+            _extract_capsule(func),
+            None,
+            parsed_bounds,
+            n_complexes,
+            n_points_complex,
+            float(alpha),
+            float(beta),
+            max_evals,
+            max_iter,
+            max_tolerant_iter,
+            float(x_tolerance),
+            seed_bytes,
+            pca_freq,
+            float(pca_tol),
+            x0_arr,
+            max_workers,
+            record_history,
+            vectorized,
         )
-        for idx in complex_idx:
-            _evolve_complexes(
-                objective,
-                args,
-                pop_x,
-                pop_f,
-                idx,
-                lo_bounds=lo_bounds,
-                up_bounds=up_bounds,
-                rng=rng,
-                alpha=alpha,
-                beta=beta,
-            )
-        pop_x, pop_f, best_x, best_f = _update_population(
-            objective,
-            args,
-            pop_x,
-            pop_f,
-            iters=iters,
-            pca_freq=pca_freq,
-            pca_tol=pca_tol,
-            rng=rng,
-            lo_bounds=lo_bounds,
-            up_bounds=up_bounds,
-            best_f=best_f,
-            best_x=best_x,
+    elif mode == "vectorized":
+        assert callable(func)  # noqa: S101
+        raw = _core.minimize_vectorized(
+            func,
+            parsed_bounds,
+            tuple(args),
+            n_complexes,
+            n_points_complex,
+            float(alpha),
+            float(beta),
+            max_evals,
+            max_iter,
+            max_tolerant_iter,
+            float(x_tolerance),
+            seed_bytes,
+            pca_freq,
+            float(pca_tol),
+            x0_arr,
+            record_history,
         )
-        progress.update(pop_f)
-        iters += 1
-        n_evals = len(xv)
+    elif mode == "workers":
+        assert callable(func)  # noqa: S101
+        assert workers is not None  # noqa: S101
+        eval_target: Callable[[FloatArray], Any] = (
+            _EvalWithArgs(func, tuple(args)) if args else func
+        )
+        raw = _core.minimize_workers(
+            eval_target,
+            workers,
+            parsed_bounds,
+            n_complexes,
+            n_points_complex,
+            float(alpha),
+            float(beta),
+            max_evals,
+            max_iter,
+            max_tolerant_iter,
+            float(x_tolerance),
+            seed_bytes,
+            pca_freq,
+            float(pca_tol),
+            x0_arr,
+            record_history,
+        )
+    else:
+        assert callable(func)  # noqa: S101
+        raw = _core.minimize_scalar(
+            func,
+            parsed_bounds,
+            tuple(args),
+            n_complexes,
+            n_points_complex,
+            float(alpha),
+            float(beta),
+            max_evals,
+            max_iter,
+            max_tolerant_iter,
+            float(x_tolerance),
+            seed_bytes,
+            pca_freq,
+            float(pca_tol),
+            x0_arr,
+            max_workers,
+            record_history,
+        )
 
-        if _parameters_converged(
-            pop_x, lo_bounds=lo_bounds, up_bounds=up_bounds, x_tolerance=x_tolerance
-        ):
-            message = f"Parameter convergence (every range < {x_tolerance} of its bounds)"
-            break
-
-    if n_evals >= max_evals:
-        message = f"Maximum function evaluations reached ({max_evals})"
-    elif progress.stalled >= max_tolerant_iter:
-        message = f"No progress of the best value or the median for {max_tolerant_iter} iterations"
-    success = not np.isnan(best_f)
-    if not success:
-        message = f"Objective returned NaN at all {n_evals} evaluated points"
-
+    x_best, fun_best, nit, nfev, message, success, xv, funv = raw
     return Result(
-        x=best_x,
-        fun=best_f,
-        nit=iters,
-        nfev=n_evals,
+        x=x_best,
+        fun=float(fun_best),
+        nit=int(nit),
+        nfev=int(nfev),
         message=message,
-        success=success,
-        xv=np.asarray(xv),
-        funv=np.asarray(funv),
+        success=bool(success),
+        xv=xv,
+        funv=funv,
     )

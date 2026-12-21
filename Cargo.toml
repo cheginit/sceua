@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sceua-core"]
+members = ["crates/sceua-core", "crates/sceua-py"]
 
 [workspace.package]
 version = "0.3.0"

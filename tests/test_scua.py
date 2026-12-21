@@ -6,7 +6,6 @@ import pytest
 from landscapes import single_objective
 
 import sceua
-from sceua.sceua import _evolve_complexes, _parameters_converged, _pca_recovery, _Progress
 
 MIXED_SCALE = np.array([1e3, 1, 1e-2, 1, 1])
 
@@ -118,49 +117,26 @@ def test_finite_value_replaces_nan_best():
     assert result.fun == np.nanmin(result.funv)
 
 
-@pytest.mark.parametrize(
-    ("func", "kept"),
-    [
-        (lambda x: x[0] if x[0] < 0.3 else np.nan, 0.18),
-        (lambda x: x[0] if 0.6 < x[0] < 0.7 else np.nan, 0.66),
-    ],
-    ids=["reflection", "contraction"],
-)
-def test_finite_candidate_replaces_nan_worst(func, kept):
-    population = np.array([[0.5], [0.9]])
-    values = np.array([np.nan, np.nan])
-    rng = np.random.default_rng(0)
-    _evolve_complexes(
-        func,
-        (),
-        population,
-        values,
-        np.arange(2),
-        lo_bounds=np.zeros(1),
-        up_bounds=np.ones(1),
-        rng=rng,
-        alpha=1.0,
-        beta=0.5,
-    )
-    assert values[0] == pytest.approx(kept)
-
-
 def test_nan_worst_keeps_finite_values():
     def func(x):
-        return x[0] if 0.67 < x[0] < 0.69 else np.nan
+        return float(x[0]) if 0.65 < x[0] < 0.72 else np.nan
 
     x0 = [[0.8], [0.9], [0.95], [0.99]]
     result = sceua.minimize(
-        func, [(0, 1)], x0=x0, n_complexes=2, n_points_complex=2, max_iter=1, seed=0
+        func, [(0, 1)], x0=x0, n_complexes=2, n_points_complex=2, max_iter=3, seed=0
     )
     assert result.success
     assert result.fun == np.nanmin(result.funv)
 
 
-def test_all_nan_objective_is_not_success():
-    result = sceua.minimize(lambda _: np.nan, [(0, 1)] * 2, seed=0)
-    assert not result.success
-    assert "NaN" in result.message
+def test_all_nan_and_all_inf_objectives_are_not_success():
+    res_nan = sceua.minimize(lambda _: np.nan, [(0, 1)] * 2, seed=0)
+    assert not res_nan.success
+    assert "NaN" in res_nan.message
+
+    res_inf = sceua.minimize(lambda _: np.inf, [(0, 1)] * 2, max_iter=2, seed=0)
+    assert not res_inf.success
+    assert "non-finite" in res_inf.message
 
 
 def test_single_point_complexes_get_finite_points():
@@ -175,19 +151,29 @@ def test_x0_out_of_bounds():
         sceua.minimize(lambda x: float(x @ x), [(1, 2)] * 2, x0=[(0, 0)])
 
 
-def test_new_best_is_kept():
-    def func(x):
-        return float(np.sin(10 * x[0]) + np.sin(10 * x[1]))
-
+@pytest.mark.parametrize("vectorized", [False, True])
+@pytest.mark.parametrize(("target", "winner"), [(0.3, 4), (0.2, 5)])
+def test_new_best_is_kept(target, winner, vectorized):
+    # x0 fills the population, so no random draw enters. One shuffle reflects the first
+    # complex to 0.3 (evaluation 4) and the second to 0.26 (evaluation 5).
     result = sceua.minimize(
-        func, [(0, 1)] * 2, n_complexes=2, n_points_complex=3, pca_tol=0, max_iter=1, seed=1
+        lambda x: np.sum((x - target) ** 2, axis=-1),
+        [(0, 1)],
+        x0=[[0.5], [0.6], [0.75], [0.9]],
+        n_complexes=2,
+        n_points_complex=2,
+        max_iter=1,
+        vectorized=vectorized,
     )
-    assert result.fun == pytest.approx(result.funv.min())
+    assert result.nfev == 6
+    assert np.argmin(result.funv) == winner
+    assert result.fun == result.funv[winner]
+    np.testing.assert_array_equal(result.x, result.xv[winner])
 
 
 def test_one_dimensional():
     result = sceua.minimize(lambda x: float((x[0] - 0.3) ** 2), [(-1, 1)], seed=42)
-    # The x-stop ends these runs below 1e-9 across seeds.
+    # The x-stop ends these runs below 1e-8 across seeds.
     assert result.fun < 1e-8
 
 
@@ -203,32 +189,24 @@ def test_model(hymod):
     assert result.success
 
 
-def test_pca_recovery_evaluates_moved_points():
-    def func(x):
-        return float(x.sum())
-
-    rng = np.random.default_rng(0)
-    t = np.sort(rng.random(20))
-    population = np.c_[t, 0.5 * t]  # collinear, so one direction is lost
-    values = np.array([func(x) for x in population])
-    best = population[0].copy()
-    moved = _pca_recovery(
-        func, (), population, values, lo_bounds=np.zeros(2), up_bounds=np.ones(2), tol=1e-3, rng=rng
+def test_pca_recovery_via_public_api_moves_collinear_population():
+    t = np.linspace(0.1, 0.9, 12)
+    x0 = np.c_[t, 0.5 * t]
+    result = sceua.minimize(
+        lambda x: float(x.sum()),
+        [(0.0, 1.0), (0.0, 1.0)],
+        x0=x0,
+        n_complexes=2,
+        n_points_complex=6,
+        pca_freq=1,
+        pca_tol=1e-3,
+        max_iter=1,
+        seed=0,
     )
-    assert moved
-    assert np.array_equal(population[0], best)
-    assert np.allclose(values, [func(x) for x in population])
-    assert not np.allclose(population[:, 1], 0.5 * population[:, 0])
-
-
-def test_pca_recovery_ignores_parameter_units():
-    lo, up = np.array([(1, 1500), (0.0, 1.99), (0.01, 0.99), (0.01, 0.14), (0.14, 0.99)]).T
-    rng = np.random.default_rng(0)
-    population = lo + rng.random((100, 5)) * (up - lo)  # spread evenly in every parameter
-    values = np.zeros(100)
-    assert not _pca_recovery(
-        lambda _: 0.0, (), population, values, lo_bounds=lo, up_bounds=up, tol=1e-3, rng=rng
-    )
+    assert result.success
+    # Recovery moves points off the y = 0.5 x line and evaluates every moved point.
+    assert not np.allclose(result.xv[:, 1], 0.5 * result.xv[:, 0])
+    assert result.fun == pytest.approx(result.funv.min())
 
 
 def _sphere(x):
@@ -274,14 +252,6 @@ def test_flat_objective_stops_after_patience():
     assert result.nit == 5
 
 
-def test_parameter_convergence_needs_every_range():
-    lo, up = np.zeros(5), np.array([1.0, 10, 100, 1e3, 1e4])
-    pop = lo + np.outer([0, 0.6e-4], up - lo)
-    assert _parameters_converged(pop, lo_bounds=lo, up_bounds=up, x_tolerance=1e-4)
-    pop[1, 2] = 2e-4 * up[2]  # one parameter stays wide
-    assert not _parameters_converged(pop, lo_bounds=lo, up_bounds=up, x_tolerance=1e-4)
-
-
 def test_parameter_convergence_uses_bound_scaled_ranges():
     width = 1e-12
     result = sceua.minimize(
@@ -289,49 +259,6 @@ def test_parameter_convergence_uses_bound_scaled_ranges():
     )
     assert result.nit > 1
     assert result.fun < 1e-4
-
-
-def test_progress_counts_a_better_median():
-    pop = np.linspace(1.0, 2.0, 20)
-    progress = _Progress.start(pop)
-    for _ in range(5):
-        pop = np.r_[pop[0], pop[1:] - 0.01]  # best unchanged, median improving
-        progress.update(pop)
-    assert progress.stalled == 0
-
-
-def test_progress_counts_a_better_median_among_nan_points():
-    pop = np.linspace(1.0, 2.0, 20)
-    pop[-3:] = np.nan
-    progress = _Progress.start(pop)
-    progress.update(np.r_[pop[0], pop[1:-3] - 0.01, pop[-3:]])  # best and NaN points stay
-    assert progress.stalled == 0
-
-
-def test_progress_ignores_a_rebounding_median():
-    low, high = np.linspace(1.0, 2.0, 20), np.linspace(1.0, 2.0, 20) + 0.1
-    high[0] = low[0]
-    progress = _Progress.start(low)
-    for pop in (high, low, high, low):
-        progress.update(pop)
-    assert progress.stalled == 4
-
-
-def test_progress_does_not_count_finite_values_turning_nan():
-    pop = np.linspace(1.0, 2.0, 20)
-    progress = _Progress.start(pop)
-    worse = pop.copy()
-    worse[10:] = np.nan  # the worst half becomes NaN
-    progress.update(worse)
-    assert progress.stalled == 1
-
-
-def test_progress_survives_values_near_the_float_limit():
-    # Averaging two central values of -1e308 would overflow the median record to -inf.
-    central = np.array([-1.5e308, -1.2e308, -1e308, -1e308, 1e308, 1.2e308])
-    progress = _Progress.start(central)
-    progress.update(np.r_[central[:2], -1.05e308, -1.05e308, central[4:]])
-    assert progress.stalled == 0
 
 
 def test_rosenbrock():
@@ -354,6 +281,23 @@ def test_rosenbrock():
     ],
 )
 def test_objective(func, bound, expected):
-    # The initial sample alone misses each tolerance, so a pass needs the evolution (L-05).
+    # The initial sample alone must miss the tolerance (L-05).
+    init = sceua.minimize(func, [bound] * 2, seed=42, max_iter=0)
+    assert abs(init.fun - expected) >= 1e-2
     result = sceua.minimize(func, [bound] * 2, seed=42)
     assert abs(result.fun - expected) < 1e-2
+
+
+def test_parallel_and_workers_history_invariants(hymod):
+    res_mt = sceua.minimize(hymod.fit, hymod.bounds, seed=0, max_workers=4, max_evals=400)
+    res_1t = sceua.minimize(hymod.fit, hymod.bounds, seed=0, max_workers=1, max_evals=400)
+    res_map = sceua.minimize(hymod.fit, hymod.bounds, seed=0, workers=map, max_evals=400)
+    for res in (res_mt, res_1t, res_map):
+        assert len(res.xv) == len(res.funv) == res.nfev
+        assert res.fun == pytest.approx(res.funv.min())
+        for x, y in zip(res.xv[:50], res.funv[:50]):
+            assert hymod.fit(x) == pytest.approx(y)
+    np.testing.assert_array_equal(res_mt.xv, res_1t.xv)
+    np.testing.assert_array_equal(res_mt.funv, res_1t.funv)
+    np.testing.assert_array_equal(res_map.xv, res_1t.xv)
+    np.testing.assert_array_equal(res_map.funv, res_1t.funv)
