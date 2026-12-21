@@ -14,7 +14,8 @@ fixed problems and seeds, with the prediction made first. -->
 - [ ] `pixi r typecheck`
 - [ ] `pixi r -e test313 test`
 - [ ] `pixi r -e test315 test`
-- [ ] `pixi r docs` (needed when `docs/`, `README.md`, or `zensical.toml` changed)
+- [ ] `pixi r docs` (needed when `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`
+    changed)
 
 ## Risk and revert
 
