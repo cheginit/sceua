@@ -38,7 +38,7 @@ repos:
     exclude: ^docs/examples/
 
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.17.1
+  rev: v0.17.7
   hooks:
   - id: ruff
     name: Linting with Ruff
@@ -54,6 +54,24 @@ repos:
   - id: vulture
     name: Detect dead code with vulture
     pass_filenames: false
+
+- repo: local
+  hooks:
+  - id: flake8-lazy
+    name: Detect imports that can be lazy
+    entry: flake8
+    args: [--select=LZY]
+    language: python
+    additional_dependencies: [flake8, flake8-lazy]
+    types: [python]
+    files: ^src/
+
+- repo: https://github.com/PyCQA/doc8
+  rev: v2.0.0
+  hooks:
+  - id: doc8
+    name: Check documentation formats with doc8
+    args: [--max-line-length, '100']
 
 - repo: https://github.com/codespell-project/codespell
   rev: v2.4.3
@@ -80,7 +98,7 @@ repos:
   hooks:
   - id: actionlint
     files: .github/workflows/
-    args: [-ignore, SC1090, -ignore, SC2046, -ignore, SC2086, -ignore, SC2129, -ignore, SC2155]
+    args: [-ignore, SC1090, -ignore, SC2046, -ignore, SC2086, -ignore, SC2129, -ignore, SC2155, -ignore, property "date"]
 
 - repo: https://github.com/executablebooks/mdformat
   rev: 1.0.0
@@ -91,6 +109,6 @@ repos:
     - mdformat-ruff
     - ruff
     - mdformat-config
-    - mdformat-frontmatter
     - mdformat-toc
-    args: [--wrap, '88']
+    # Unwrapped front matter keeps a SKILL.md description on one line.
+    args: [--wrap, '88', --wrap-front-matter, '0']

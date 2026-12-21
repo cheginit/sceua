@@ -2,14 +2,14 @@
 build-backend = "hatchling.build"
 requires = [
   "hatch-vcs",
-  "hatchling",
+  "hatchling>=1.27",
 ]
 
 [project]
 name = "sceua"
 description = "Shuffled Complex Evolution (SCE-UA) global optimization for model calibration."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
 authors = [ { name = "Taher Chegini", email = "cheginit@gmail.com" } ]
 requires-python = ">=3.13"
 classifiers = [
@@ -69,10 +69,9 @@ test = [
   "pytest-sugar",
 ]
 docs = [
-  "git-cliff",
   "mkdocstrings-python",
   "nbconvert",
-  "zensical",
+  "zensical>=0.1",
 ]
 benchmark = [
   "landscapes",
@@ -105,9 +104,11 @@ channels = [ "conda-forge" ]
 # builds its sdist, which needs GDAL, below that.
 platforms = [
   "linux-64",
-  { platform = "osx-arm64", macos = "15.0" },
+  { subdir = "osx-arm64", macos = "15.0" },
   "win-64",
 ]
+# Same version as `pixi-version` in .github/workflows; a pixi upgrade edits both.
+requires-pixi = ">=0.87.0"
 
 [tool.pixi.pypi-dependencies]
 sceua = { path = ".", editable = true }
@@ -137,15 +138,17 @@ nb-pair = "jupytext --set-formats 'ipynb,py:percent' docs/examples/*.ipynb"
 
 [tool.pixi.feature.docs.tasks]
 notebooks = "python scripts/convert_notebooks.py"
-# Offline, so entries link commits where the release notes link pull requests.
-changelog-page = "git cliff -c pyproject.toml --offline -o docs/changelog.md"
-docs = { cmd = "zensical build --clean --strict", depends-on = [ "notebooks", "changelog-page" ] }
-docs-serve = { cmd = "zensical serve", depends-on = [ "notebooks", "changelog-page" ] }
+# Fetches the GitHub milestones and releases, so docs builds need network access.
+roadmap = "python scripts/roadmap.py"
+whats-new = "python scripts/whats_new.py"
+docs = { cmd = "zensical build --clean --strict", depends-on = [ "notebooks", "roadmap", "whats-new" ] }
+docs-serve = { cmd = "zensical serve", depends-on = [ "notebooks", "roadmap", "whats-new" ] }
 
 [tool.pixi.feature.lint.tasks]
-lint = "pre-commit run --all-files && python scripts/lint_untracked.py"
-# Resolves the runtime dependencies from PyPI, as a new install would, and checks them.
-audit = "pysentry-rs . --fail-on low --requirements-files scripts/audit-requirements.txt"
+lint = "pre-commit run --all-files && python scripts/lint_untracked.py && python scripts/lock_sdists.py"
+# Resolves pyproject.toml from PyPI, as a new install would, with its dependency groups,
+# and checks every package against the advisory databases.
+audit = "pysentry-rs . --fail-on low"
 pcupdate = "pre-commit autoupdate"
 spell = "codespell -w"
 
@@ -182,8 +185,9 @@ lint.ignore = [
   "ANN",     # pyright is better at this
   "B905",    # zip without strict is fine in Python 3.12+
   "COM",     # ruff format takes care of our commas
-  "CPY001",  # no need for copyright header
-  "D",       # we prefer our own docstring style
+  "CPY",     # no per-file copyright headers; LICENSE covers the project
+  "D103",    # private helpers stay undocumented
+  "D105",    # magic methods need no docstrings
   "E501",    # leave line-length enforcement to ruff format
   "FBT",     # we don't hate bool args around here
   "FIX",     # yes, we want XXX as a marker
@@ -199,6 +203,7 @@ lint.ignore = [
 lint.per-file-ignores.".agents/skills/*/*.py" = [ "INP001" ]
 # The HYMOD model in conftest.py mirrors the example notebooks' code.
 lint.per-file-ignores."conftest.py" = [
+  "D",
   "EM",
   "INP001",
   "PLR0917",
@@ -207,6 +212,7 @@ lint.per-file-ignores."conftest.py" = [
 ]
 lint.per-file-ignores."docs/examples/*.{ipynb,py}" = [
   "B018",    # a bare expression displays a value in a notebook
+  "D100",    # notebooks have no module docstring
   "E402",    # imports sit in the cell that first needs them
   "EM101",   # tutorial code raises with the message inline
   "EM102",   # tutorial code raises with the message inline
@@ -226,6 +232,7 @@ lint.per-file-ignores."tests/*.py" = [
   "B017",
   "B018",
   "BLE001",
+  "D",
   "DTZ",
   "EM",
   "INP001",
@@ -246,14 +253,19 @@ lint.extend-safe-fixes = [
   "PT018",
   "TID252",
 ]
+# No require-lazy (TID254): the flake8-lazy hook owns `__lazy_modules__`, and "all" would
+# demand lazy imports it keeps eager on purpose (startup modules, load-time use).
+# *args/**kwargs in overrides and callbacks are often intentionally unused
+lint.flake8-unused-arguments.ignore-variadic-names = true
 lint.isort.known-first-party = [ "sceua" ]
 lint.isort.required-imports = [ "from __future__ import annotations" ]
+lint.pydocstyle.convention = "numpy"
 
 [tool.codespell]
 # "gages" is the USGS spelling for stream gages, so don't second-guess it as "gauges".
-ignore-words-list = "gage,gages"
+ignore-words-list = "crate,gage,gages"
 # Notebook outputs hold base64 images that trip codespell.
-skip = "__pycache__,_build,.mypy_cache,.git,./htmlcov,.pixi,pixi.lock,*.ipynb"
+skip = "__pycache__,_build,.mypy_cache,.git,./htmlcov,.pixi,pixi.lock,*.ipynb,./target,./site/"
 
 [tool.vulture]
 paths = [ "src", "tests" ]
@@ -271,11 +283,13 @@ ignore_decorators = [
   "@pytest.fixture",
   "@pytest.mark.*",
 ]
-# Dead-code detection. Pre-commit runs `vulture --quiet` and reads this
-# config; raise the bar to >=80% confidence so it stays signal, not noise.
+# At 80% confidence, vulture reports only unused imports, unused arguments, and unreachable
+# code.
 min_confidence = 80
 
 [tool.pyproject-fmt]
+# keep classifiers in sync with the CI test matrix
+max_supported_python = "3.15"
 expand_tables = [ "tool.git-cliff", "tool.pixi" ]
 
 [tool.pyright]
@@ -378,7 +392,7 @@ commit_parsers = [
   { message = "^style", group = "Changed" },
   { message = "^[a-z-]+(\\(.*\\))?!:", group = "Changed" },
   { footer = "^BREAKING[ -]CHANGE", group = "Changed" },
-  # Unlisted, not skipped: git-cliff drops a release left with no commits.
+  # A group that the template hides, since git-cliff drops a release left with no commits.
   { message = "^(docs|test|chore|ci|build)", group = "Unlisted" },
   { message = "^Merge", skip = true },
   { message = ".*", skip = true },
