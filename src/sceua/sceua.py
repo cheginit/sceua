@@ -25,6 +25,8 @@ References
 
 from __future__ import annotations
 
+__lazy_modules__ = ["concurrent.futures", "numbers", "numpy", "scipy.stats"]
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from numbers import Number
