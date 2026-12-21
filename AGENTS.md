@@ -7,10 +7,12 @@ project follows the
 
 ## Project
 
-`sceua` is a Python implementation of the Shuffled Complex Evolution (SCE-UA) algorithm
-for bound-constrained, single-objective global optimization, aimed at calibrating models
-such as HYMOD. The algorithm lives in `src/sceua/sceua.py`, and `sceua.minimize` and
-`sceua.Result` are the public API.
+`sceua` is a Rust-backed Python implementation of the Shuffled Complex Evolution
+(SCE-UA) algorithm for bound-constrained, single-objective global optimization, aimed at
+calibrating models such as HYMOD and SWMM. The core optimizer lives in
+`crates/sceua-core/`, PyO3 bindings live in `crates/sceua-py/` (built as `sceua._core`),
+and `src/sceua/sceua.py` exposes `sceua.minimize`, `sceua.Result`, and
+`sceua.CCallback`.
 
 ## Design record
 
@@ -29,18 +31,21 @@ alternatives.
 One-line summaries of the decisions any code change can break. The IDs point into
 `docs/design.md`.
 
-- `minimize()` and `Result` are the public API, and numpy and scipy are the only runtime
-    dependencies (D-01).
+- `minimize()`, `Result`, and `CCallback` are the public API, and numpy is the only
+    runtime dependency (D-21).
 - Every evaluated point lands in `Result.xv` with its value in `Result.funv`. `Result.x`
     is one of those points, `Result.fun` is its value and equals `nanmin(Result.funv)`,
-    and every point lies within the bounds (D-02).
+    and every point lies within the bounds (D-02). `record_history=False` leaves both
+    arrays empty.
 - The best point joins every complex, listed once (D-03).
 - Any step that moves a point evaluates it before it competes, and the best point is
     never moved (D-05, L-01).
 - Scale-dependent heuristics work on parameters scaled to [0, 1] by the bounds (D-05,
-    L-03).
-- Comparisons of objective values go through `_improves()`, which ranks NaN worse than
-    any number (D-06, L-07).
+    L-03). The smoothing factor `θ` is the one exception, and Q-02 holds its replacement
+    open.
+- Comparisons of objective values go through `order::compare_values()` and
+    `order::improves()` in Rust, which rank all NaN bit patterns (including `-NaN`)
+    worse than any finite value or `+inf` (D-06, D-21, L-07).
 - Caller input errors raise `TypeError` or `ValueError` before the first evaluation
     (D-07).
 - `max_evals` is honored as given and must be at least the population size (D-08).
@@ -51,9 +56,10 @@ One-line summaries of the decisions any code change can break. The IDs point int
 - `pixi.lock` is committed, CI pins `pixi-version` equal to `requires-pixi`, and CI
     installs with `locked: true` (D-19).
 - Python packages come from PyPI. `[tool.pixi.dependencies]` holds only system libraries
-    (D-11).
+    and the build tools `maturin` and `uv` (D-11).
 - `__init__.py` exports through `_LAZY_IMPORTS` and `__getattr__`, and each module in
-    `src/` lists its module-level imports in `__lazy_modules__` (D-18).
+    `src/` lists in `__lazy_modules__` the module-level imports that the flake8-lazy
+    hook finds can be deferred (D-18).
 - Rust follows the Google Rust style guide: `clippy.toml`, `[workspace.lints.clippy]` in
     `Cargo.toml`, and `.agents/skills/rust-style/SKILL.md` (D-17).
 
@@ -87,13 +93,20 @@ through `cargo`.
 Environments: `dev`, `test313`, `test315`, `typecheck`, `benchmark`, `lint`, `docs`.
 
 A change is done when lint, typecheck, and the tests on both test313 and test315 pass,
-plus the three Rust checks when it touches `crates/`, `Cargo.toml`, or `clippy.toml`,
-and `pixi r docs` when it touches `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`.
-`.github/workflows/ci.yml` runs the first three, and `.github/workflows/docs.yml` builds
-the site on every PR and deploys `main` to GitHub Pages.
+plus:
 
-A change to the search itself (`_evolve_complexes()`, `_pca_recovery()`,
-`_update_population()`, or the defaults of `minimize()`) also reports solution quality
+- the three Rust checks when it touches `crates/`, `Cargo.toml`, or `clippy.toml`;
+- `pixi r benchmark` when it touches `tests/test_scua.py`, `conftest.py`, or the
+    `benchmark` dependency group;
+- `pixi r audit` when it touches the dependencies in `pyproject.toml` or `Cargo.toml`,
+    or a lock file;
+- `pixi r docs` when it touches `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`.
+
+On every PR, `.github/workflows/codspeed.yml` runs the benchmarks, `docs.yml` builds the
+site, and `ci.yml` runs the rest. `docs.yml` also deploys `main` to GitHub Pages.
+
+A change to the search itself (any file in `crates/sceua-core/src/` except `error.rs`,
+`eval.rs`, and `lib.rs`, or the defaults of `minimize()`) also reports solution quality
 before and after on fixed problems and seeds, with the prediction written down first
 (REVIEW.md).
 
@@ -115,6 +128,10 @@ before and after on fixed problems and seeds, with the prediction written down f
 
 ## Gotchas
 
+- `test`, `typecheck`, and `benchmark` first run `preinstall`
+    (`maturin develop --skip-install`), building the release extension in place inside
+    `src/sceua/`. `conftest.py` asserts `_core.BUILD_HASH` matches the current `crates/`
+    tree so tests fail fast against a stale binary.
 - `addopts` sets `--cov-append` and coverage runs in parallel mode, so coverage
     accumulates across runs. Delete `.coverage` and any `.coverage.*` files before
     trusting a number.
@@ -171,11 +188,12 @@ before and after on fixed problems and seeds, with the prediction written down f
     drafts, and review output. `CLAUDE.md` and `CLAUDE.local.md` are git-ignored for
     personal instructions. Claude Code skips this file when either exists in the working
     directory or a parent, so a personal one starts with `@AGENTS.md`.
-- A ruleset on `main` names its required checks by job: the
-    `Test (<environment>, <runner>)` jobs, the `Install dev (<runner>)` jobs,
-    `typecheck`, and `lint` from `ci.yml`, and `build` from `docs.yml`. Renaming a job
-    or a matrix entry leaves the old name unreported, so the renaming PR and every PR
-    after it wait forever. Swap the name in the ruleset as that PR merges.
+- A ruleset on `main` names its required checks by job: the `Test (test313, <runner>)`
+    and `Test (test315, <runner>)` jobs, `typecheck`, and `lint` from `ci.yml`, and
+    `build` from `docs.yml`. The `Install dev (<runner>)` and `Rust` jobs run on every
+    PR without blocking the merge. Renaming a required job or its matrix entry leaves
+    the old name unreported, so the renaming PR and every PR after it wait forever. Swap
+    the name in the ruleset as that PR merges.
 
 ## Git
 
@@ -184,8 +202,8 @@ before and after on fixed problems and seeds, with the prediction written down f
     A breaking change takes `!` after the type or a `BREAKING CHANGE:` footer.
 - Subject under 72 characters, imperative mood.
 - git-cliff groups `feat` under Added, `fix` and `revert` under Fixed, and `perf`,
-    `refactor`, and `style` under Changed, and leaves the other types out of the release
-    notes.
+    `refactor`, and `style` under Changed. A breaking commit of any other type also goes
+    under Changed, and the rest stay out of the release notes.
 - Every change reaches `main` through a PR from its own branch, named
     `<type>/<short-description>` (`fix/nan-best-point`).
 - PRs fill in `.github/pull_request_template.md`, and name the issue they finish with
@@ -193,8 +211,9 @@ before and after on fixed problems and seeds, with the prediction written down f
 - The GitHub releases page and the site's What's New page are the changelog. git-cliff
     writes the release notes from the commit messages and tag messages (D-13, D-20), so
     there is no `CHANGELOG.md` to edit.
-- `pixi r release v<version> [notes-file]` tags a commit already on `origin/main` and
-    pushes that tag, which publishes to PyPI (D-13). Run it only when a maintainer asks.
+- `pixi r release v<version> [notes-file]` tags a commit already on `origin/main` whose
+    `Cargo.toml` holds that version, and pushes that tag, which publishes to PyPI
+    (D-13). Run it only when a maintainer asks.
 
 ## Writing style
 
