@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
@@ -10,6 +12,45 @@ from numba import config as numba_config
 from numba import njit
 
 numba_config.THREADING_LAYER = "workqueue"
+
+
+def _compute_rust_source_hash(root: Path) -> str:
+    """Mirror crates/sceua-py/build.rs FNV-1a source hash to detect stale extensions."""
+    files: list[Path] = []
+    root_toml = root / "Cargo.toml"
+    if root_toml.is_file():
+        files.append(root_toml)
+    for sub in (root / "crates" / "sceua-core", root / "crates" / "sceua-py"):
+        if sub.is_dir():
+            files.extend(p for p in sub.rglob("*") if p.is_file() and p.suffix in {".rs", ".toml"})
+    files.sort(key=lambda p: p.relative_to(root).as_posix())
+
+    prime = 0x0000_0100_0000_01B3
+    mask = 0xFFFF_FFFF_FFFF_FFFF
+    h = 0xCBF2_9CE4_8422_2325
+    for path in files:
+        rel = path.relative_to(root).as_posix().encode("utf-8")
+        for b in rel:
+            h = ((h ^ b) * prime) & mask
+        h = ((h ^ 0) * prime) & mask
+        for b in path.read_bytes():
+            h = ((h ^ b) * prime) & mask
+        h = ((h ^ 0xFF) * prime) & mask
+    return f"{h:016x}"
+
+
+def pytest_sessionstart() -> None:
+    """Fail fast if compiled ``sceua._core`` is stale relative to Rust sources."""
+    from sceua import _core
+
+    expected = _compute_rust_source_hash(Path(__file__).resolve().parent)
+    if expected != _core.BUILD_HASH:
+        msg = (
+            f"Compiled sceua._core BUILD_HASH ({_core.BUILD_HASH}) differs from current "
+            f"Rust sources ({expected}); rebuild with `pixi r preinstall`."
+        )
+        raise RuntimeError(msg)
+
 
 FloatArray = npt.NDArray[np.float32]
 

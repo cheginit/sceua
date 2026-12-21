@@ -1,0 +1,25 @@
+[package]
+name = "sceua-py"
+description = "PyO3 bindings exposing sceua-core as sceua._core."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "_core"
+crate-type = ["cdylib", "rlib"]
+doc = false
+
+[dependencies]
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["abi3-py313"] }
+sceua-core = { path = "../sceua-core" }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true
