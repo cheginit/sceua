@@ -373,7 +373,8 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     `ubuntu-latest`, `macos-latest`, and `windows-latest`. `pixi r lint` runs
     `scripts/lock_sdists.py` to fail when `pixi.lock` pins a PyPI sdist outside
     `ALLOWED`. `pixi r audit` checks all dependency groups via
-    `pysentry-rs . --fail-on low`.
+    `pysentry-rs . --fail-on low`. An advisory in code this project never calls goes
+    under `--ignore-while-no-fix`, which stops applying once a fixed release exists.
 - **Why:** Matches template-pixi-project D-01, D-05, and D-07, keeps CI reproducible
     across all three target platforms ahead of compiled Rust wheels, and catches locked
     source builds before users hit them.
