@@ -412,8 +412,9 @@ def minimize(
         Initial parameter vectors within ``bounds``, defaults to ``None``.
     max_workers : int, optional
         Number of threads that evaluate points, defaults to 1. The objective must be
-        thread-safe, and a Python one gains speed only if it releases the GIL. For any
-        other Python objective, use ``workers`` with a process pool.
+        thread-safe, and a Python one gains speed only if it releases the GIL or Python
+        is free-threaded. For any other Python objective, use ``workers`` with a process
+        pool.
     vectorized : bool, optional
         When ``True``, evaluate batches as 2D ``(k, n_dim)`` float64 arrays, defaults to
         ``False``.

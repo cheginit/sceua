@@ -210,9 +210,10 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     runs `.github/workflows/release.yml`. git-cliff writes the GitHub release notes from
     the commits since the previous final release, headed by the tag message. The notes
     of a pre-release are its tag message alone. maturin builds the wheels and the sdist
-    (D-21), the Linux x86-64 wheel must install alone on Python 3.13 and 3.15 and report
-    the tag's version, and `pypa/gh-action-pypi-publish` uploads them through PyPI
-    trusted publishing. The GitHub releases page is the changelog.
+    (D-21), the Linux x86-64 wheels must install alone on Python 3.13 and 3.15 and on
+    free-threaded 3.14 and 3.15 and report the tag's version, and
+    `pypa/gh-action-pypi-publish` uploads them through PyPI trusted publishing. The
+    GitHub releases page is the changelog.
 - **Why:** Trusted publishing stores no PyPI token.
 - **Rejected:** A tracked `CHANGELOG.md`, which needs a commit on `main` before every
     tag.
@@ -436,8 +437,13 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     point, and the eigenvector sign are new. Input checks are stricter, and
     `Result.success` requires a finite value. Wheels cover `linux-x86_64`,
     `linux-aarch64` (`manylinux_2_28`), `osx-arm64`, and `win-x86_64`; other platforms
-    build from sdist with a Rust toolchain. Do not call `os.fork()` inside an objective
-    while Rayon worker threads are active on Linux.
+    build from sdist with a Rust toolchain. Each platform has one `abi3` wheel for
+    regular Python and one wheel for each free-threaded version, 3.14 and 3.15, so a new
+    free-threaded version needs a new wheel. An `abi3t` wheel would cover free-threaded
+    3.15 and later, but maturin builds it only in a run separate from `abi3`, and PyO3's
+    `abi3t-py315` feature makes regular 3.15 build it too. The free-threaded tests run
+    on 3.14 because Numba has no free-threaded 3.15 wheel. Do not call `os.fork()`
+    inside an objective while Rayon worker threads are active on Linux.
 
 ### D-22: Arrays cross the boundary as NumPy
 
