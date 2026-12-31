@@ -1,9 +1,10 @@
-//! `xoshiro256++` random number generator, split into streams by `jump()`.
+//! `xoshiro256++` random number generator (Blackman and Vigna, 2021), split into streams by
+//! `jump()`.
 
 /// Seed of a random stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seed {
-    /// Expand a 64-bit integer seed via SplitMix64.
+    /// Expand a 64-bit integer seed via SplitMix64 (Steele et al., 2014).
     U64(u64),
     /// Use 32 caller-provided bytes directly (e.g., hashed arbitrary-precision Python ints
     /// or OS entropy).

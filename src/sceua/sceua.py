@@ -21,6 +21,13 @@ References
     the calibration of the Sacramento soil-moisture accounting model. Water Resources
     Research, 46(9).
     [doi:10.1029/2010wr009224](https://doi.org/10.1029/2010wr009224)
+- McKay, M. D., Beckman, R. J., & Conover, W. J. (1979). Comparison of three methods for
+    selecting values of input variables in the analysis of output from a computer code.
+    Technometrics, 21(2), 239-245.
+    [doi:10.1080/00401706.1979.10489755](https://doi.org/10.1080/00401706.1979.10489755)
+- Blackman, D., & Vigna, S. (2021). Scrambled linear pseudorandom number generators. ACM
+    Transactions on Mathematical Software, 47(4), 1-32.
+    [doi:10.1145/3460772](https://doi.org/10.1145/3460772)
 """
 
 from __future__ import annotations

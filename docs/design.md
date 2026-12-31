@@ -403,17 +403,19 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
 - **Date:** 2026-12-21.
 - **Decision:** The optimizer is the pure-Rust crate `crates/sceua-core`.
     `crates/sceua-py` exposes it as `sceua._core` through PyO3 0.30 (`abi3-py313`),
-    `rust-numpy` 0.30, and maturin. The core draws random numbers from `xoshiro256++`,
-    whose `jump()` gives each complex its own stream, samples with scrambled LHS, takes
-    eigenvectors from `nalgebra::SymmetricEigen` with a fixed sign, and orders objective
-    values with NaN last. `numpy>=2` is the only runtime dependency. `minimize()`
-    evaluates an objective in one of four ways: as a native C callback (`CCallback`,
-    `PyCapsule`, or `LowLevelCallable`), on 2-D NumPy batches (`vectorized=True`), on
-    Rayon threads (`max_workers > 1`), or through a map-like callable (`workers`).
-    Complexes evolve against a snapshot of the best point, so threads run them in
-    parallel, and PCA recovery evaluates its points in parallel too. `Result.success`
-    requires a finite best value, so a run whose values are all `+inf` reports
-    `success=False`. `Cargo.toml` holds the only copy of the version.
+    `rust-numpy` 0.30, and maturin. The core draws random numbers from `xoshiro256++`
+    (Blackman and Vigna, 2021), whose `jump()` gives each complex its own stream,
+    expands 64-bit seeds with SplitMix64 (Steele et al., 2014), samples with scrambled
+    LHS (McKay et al., 1979), takes eigenvectors from `nalgebra::SymmetricEigen` with a
+    fixed sign, and orders objective values with NaN last. `numpy>=2` is the only
+    runtime dependency. `minimize()` evaluates an objective in one of four ways: as a
+    native C callback (`CCallback`, `PyCapsule`, or `LowLevelCallable`), on 2-D NumPy
+    batches (`vectorized=True`), on Rayon threads (`max_workers > 1`), or through a
+    map-like callable (`workers`). Complexes evolve against a snapshot of the best
+    point, so threads run them in parallel, and PCA recovery evaluates its points in
+    parallel too. `Result.success` requires a finite best value, so a run whose values
+    are all `+inf` reports `success=False`. `Cargo.toml` holds the only copy of the
+    version.
 - **Why:** Profiling showed pure-Python optimizer overhead was 76% to 97% on analytical
     objectives and serial CCE prevented scaling on GIL-releasing models (HYMOD and
     SWMM). On the 30-seed holdout (seeds 300 to 329), Rust matched or improved solve
@@ -632,6 +634,9 @@ informed this question, so an answer needs new holdout problems and seeds.
 - Arsenault, R., Poulin, A., Côté, P., and Brissette, F. (2014). Comparison of
     stochastic optimization algorithms in hydrological model calibration. *Journal of
     Hydrologic Engineering*, 19(7). <https://doi.org/10.1061/(ASCE)HE.1943-5584.0000938>
+- Blackman, D., and Vigna, S. (2021). Scrambled linear pseudorandom number generators.
+    *ACM Transactions on Mathematical Software*, 47(4).
+    <https://doi.org/10.1145/3460772>
 - Chu, W., Gao, X., and Sorooshian, S. (2010). Improving the shuffled complex evolution
     scheme for optimization of complex nonlinear hydrological systems. *Water Resources
     Research*, 46. <https://doi.org/10.1029/2010WR009224>
@@ -653,9 +658,14 @@ informed this question, so an answer needs new holdout problems and seeds.
 - Liu, J., Hong, H., Fan, W., and Chen, Y. (2024). A novel fast and efficient adaptive
     shuffled complex evolution algorithm for model parameter calibration. *Frontiers in
     Environmental Science*, 11. <https://doi.org/10.3389/fenvs.2023.1341017>
+- McKay, M. D., Beckman, R. J., and Conover, W. J. (1979). Comparison of three methods
+    for selecting values of input variables in the analysis of output from a computer
+    code. *Technometrics*, 21(2). <https://doi.org/10.1080/00401706.1979.10489755>
 - Muttil, N., and Jayawardena, A. W. (2008). Shuffled Complex Evolution model
     calibrating algorithm: enhancing its robustness and efficiency. *Hydrological
     Processes*, 22(23). <https://doi.org/10.1002/hyp.7082>
+- Steele, G. L., Lea, D., and Flood, C. H. (2014). Fast splittable pseudorandom number
+    generators. *ACM SIGPLAN Notices*, 49(10). <https://doi.org/10.1145/2714064.2660195>
 - Tanabe, R. (2026). Quantitative performance analysis of stopping criteria for CMA-ES.
     *Parallel Problem Solving from Nature, PPSN XIX*, 114-129.
     <https://doi.org/10.1007/978-3-032-36226-1_8>

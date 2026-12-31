@@ -220,13 +220,13 @@ Check the [docs](https://cheginit.github.io/sceua/) for more examples and API de
 This implementation adds to the original SCE-UA algorithm:
 
 - **Latin Hypercube Sampling (LHS)** spreads the initial population evenly over each
-    parameter's range.
+    parameter's range (McKay et al., 1979).
 - **Adaptive smoothing parameter (θ)**, set from the width of the bounds, shifts new
-    points toward the best one to speed up convergence.
+    points toward the best one to speed up convergence (Muttil and Jayawardena, 2008).
 - **PCA-based recovery** detects when the population has collapsed along a direction and
-    spreads points along it again.
+    spreads points along it again (Chu et al., 2010).
 - **Best point in every complex**: each complex evolves with the best point of the
-    population.
+    population, as in SAMBO.
 - **Automatic population size**, set from the number of parameters.
 - **Scale-free stopping rules**: a run ends when neither the best value nor the
     population median improves for a number of iterations, or when every parameter's
@@ -254,6 +254,13 @@ This package is based on the following references:
     scheme for optimization of complex nonlinear hydrological systems: Application to
     the calibration of the Sacramento soil-moisture accounting model. Water Resources
     Research, 46(9). [doi:10.1029/2010wr009224](https://doi.org/10.1029/2010wr009224)
+- McKay, M. D., Beckman, R. J., & Conover, W. J. (1979). Comparison of three methods for
+    selecting values of input variables in the analysis of output from a computer code.
+    Technometrics, 21(2), 239-245.
+    [doi:10.1080/00401706.1979.10489755](https://doi.org/10.1080/00401706.1979.10489755)
+- Blackman, D., & Vigna, S. (2021). Scrambled linear pseudorandom number generators. ACM
+    Transactions on Mathematical Software, 47(4), 1-32.
+    [doi:10.1145/3460772](https://doi.org/10.1145/3460772)
 
 Some ideas come from the Python packages [UQPyL](https://github.com/smasky/UQPyL) and
 [SAMBO](https://github.com/sambo-optimization/sambo).

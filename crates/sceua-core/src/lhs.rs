@@ -1,4 +1,4 @@
-//! Scrambled Latin Hypercube Sampling (LHS).
+//! Scrambled Latin Hypercube Sampling (LHS; McKay et al., 1979).
 
 use crate::rng::StreamRng;
 
