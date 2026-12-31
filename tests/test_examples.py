@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,19 @@ import pytest
 EXAMPLES = Path(__file__).parents[1] / "docs" / "examples"
 
 
-@pytest.mark.parametrize("name", ["reliability.ipynb"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "reliability.ipynb",
+        pytest.param(
+            "array_libraries.ipynb",
+            marks=pytest.mark.skipif(
+                not (find_spec("jax") and find_spec("torch")),
+                reason="needs JAX and PyTorch, which `arrays` installs outside Linux",
+            ),
+        ),
+    ],
+)
 def test_notebook(name, monkeypatch):
     path = EXAMPLES / name
     monkeypatch.chdir(path.parent)

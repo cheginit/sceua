@@ -98,8 +98,8 @@ A change is done when lint, typecheck, and the tests on both test313 and test315
 plus:
 
 - the three Rust checks when it touches `crates/`, `Cargo.toml`, or `clippy.toml`;
-- `pixi r -e arrays test` when it touches `crates/sceua-py/` or
-    `tests/test_array_libraries.py`;
+- `pixi r -e arrays test` when it touches `crates/sceua-py/`,
+    `tests/test_array_libraries.py`, or `docs/examples/array_libraries.ipynb`;
 - `pixi r benchmark` when it touches `tests/test_scua.py`, `conftest.py`, or the
     `benchmark` dependency group;
 - `pixi r audit` when it touches the dependencies in `pyproject.toml` or `Cargo.toml`,

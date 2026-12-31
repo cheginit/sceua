@@ -25,6 +25,8 @@ description: How this repository's docs site and example notebooks fit together,
     script; edit either and commit both, the notebook with its outputs. `pixi r nb-run`
     syncs and executes them in the `dev` environment. `calibration.ipynb` downloads its
     data from the USGS NLDI and NWIS services and from GridMET when run.
+    `array_libraries.ipynb` needs PyTorch, which `dev` leaves out on Linux (D-22), so
+    `pixi r nb-run` fails there.
 - `pixi r nb-sync` and `pixi r nb-pair` copy whichever of a notebook and its script has
     the newer modification time over the other. A checkout or rebase resets those times,
     so an edit can be overwritten by the stale side. Regenerate the stale side
