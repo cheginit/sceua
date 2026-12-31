@@ -11,4 +11,7 @@ its saved outputs.
 - [![Reliable Calibration](images/reliability.png){ loading=lazy }](reliability.md "Reliable Calibration")
     **Reliable Calibration**
 
+- [![Objectives in JAX, PyTorch, and xarray](images/array_libraries.png){ loading=lazy }](array_libraries.md "Objectives in JAX, PyTorch, and xarray")
+    **Objectives in JAX, PyTorch, and xarray**
+
 </div>

@@ -449,10 +449,11 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     masked array inside `__array__`, and the data under it then counts as a score.
     `extract_batch_1d()` keeps the mask of a Dask array and of an object with `filled`,
     such as a pint quantity. An xarray wrapper around a masked pint quantity loses it.
-    The `arrays` environment runs `tests/test_array_libraries.py` against real JAX,
-    PyTorch, and xarray arrays, with PyTorch left out on Linux, where its PyPI wheels
-    need the CUDA libraries. No test converts an array from a GPU: GitHub's GPU runners
-    need an organization on a paid plan.
+    The `arrays` environment runs `tests/test_array_libraries.py` and the example
+    `array_libraries.ipynb` against real JAX, PyTorch, and xarray arrays, with PyTorch
+    left out on Linux, where its PyPI wheels need the CUDA libraries, and the notebook
+    skipped there. No test converts an array from a GPU: GitHub's GPU runners need an
+    organization on a paid plan.
 
 ## Lessons
 

@@ -54,6 +54,8 @@ dev = [
   "netcdf4",
   "rioxarray",
   "xarray",
+  # The array-library example computes with JAX and PyTorch.
+  { include-group = "arrays" },
   { include-group = "test" },
   { include-group = "typecheck" },
 ]
@@ -139,7 +141,9 @@ release = { cmd = "cargo_ver=$(echo '{{ version }}' | sed -E 's/^v//; s/([0-9]+\
 ] }
 
 [tool.pixi.feature.arrays.tasks]
-test = { cmd = "pytest tests/test_array_libraries.py", depends-on = [ "preinstall" ] }
+test = { cmd = "pytest -k array_libraries tests/test_array_libraries.py tests/test_examples.py", depends-on = [
+  "preinstall",
+] }
 
 [tool.pixi.feature.benchmark.tasks]
 # The shared addopts carry coverage options, and the benchmark environment has no pytest-cov.
