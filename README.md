@@ -34,8 +34,9 @@ What sets `sceua` apart, new in version 0.3:
 
 Also new in version 0.3:
 
-- **Parallel search**: complexes evolve on several threads if the objective releases
-    Python's global interpreter lock (GIL), or a process pool evaluates the points. A
+- **Parallel search**: with `max_workers`, complexes evolve on several threads if the
+    objective releases Python's global interpreter lock (GIL) or Python is
+    free-threaded. Otherwise, a process pool that you pass in evaluates the points. A
     HYMOD model compiled with Numba calibrates 4 times faster on 8 threads than on one.
 - **Batch objectives**: evaluate many parameter sets in one call, with NumPy, JAX,
     PyTorch, pandas, or xarray.
@@ -52,7 +53,8 @@ For model calibration:
 ## Installation
 
 `sceua` needs Python 3.13 or later. PyPI has wheels for Linux (x86-64 and ARM64), macOS
-(Apple silicon), and Windows (x86-64). Other platforms build it from source with Rust.
+(Apple silicon), and Windows (x86-64). Releases after 0.3.0 also have wheels for
+free-threaded Python 3.14 and 3.15. Other platforms build it from source with Rust.
 
 ### Using `pip`
 
@@ -163,7 +165,8 @@ value per row. A run uses only one of `vectorized`, `max_workers`, and `workers`
 
 A thread-safe compiled function of one parameter set also takes `max_workers`. On an
 Apple M2 Max, threads pay off once one call takes about 20 µs, and below 10 µs one
-thread is faster.
+thread is faster. On free-threaded Python, a thread-safe Python function can also gain
+from `max_workers`.
 
 ### Key Parameters
 
