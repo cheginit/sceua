@@ -1,6 +1,6 @@
 [project]
 site_name = "SCE-UA"
-site_description = "Shuffled Complex Evolution (SCE-UA) global optimization for model calibration."
+site_description = "Shuffled Complex Evolution (SCE-UA) optimizer in Rust with a Python API, for model calibration."
 site_url = "https://cheginit.github.io/sceua/"
 repo_url = "https://github.com/cheginit/sceua"
 repo_name = "cheginit/sceua"
