@@ -369,10 +369,11 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     to `requires-pixi` in `[tool.pixi.workspace]`) and passes `locked: true`, and every
     `actions/checkout` step sets `persist-credentials: false`, apart from the
     `release-notes` job, whose tag fetch needs the token in a private repository. CI
-    runs `test313`, `test315`, and `dev-install` across `ubuntu-latest`, `macos-latest`,
-    and `windows-latest`. `pixi r lint` runs `scripts/lock_sdists.py` to fail when
-    `pixi.lock` pins a PyPI sdist outside `ALLOWED`. `pixi r audit` checks all
-    dependency groups via `pysentry-rs . --fail-on low`.
+    runs `test313`, `test315`, `arrays` (D-22), and `dev-install` across
+    `ubuntu-latest`, `macos-latest`, and `windows-latest`. `pixi r lint` runs
+    `scripts/lock_sdists.py` to fail when `pixi.lock` pins a PyPI sdist outside
+    `ALLOWED`. `pixi r audit` checks all dependency groups via
+    `pysentry-rs . --fail-on low`.
 - **Why:** Matches template-pixi-project D-01, D-05, and D-07, keeps CI reproducible
     across all three target platforms ahead of compiled Rust wheels, and catches locked
     source builds before users hit them.
@@ -447,6 +448,10 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     masked array inside `__array__`, and the data under it then counts as a score.
     `extract_batch_1d()` keeps the mask of a Dask array and of an object with `filled`,
     such as a pint quantity. An xarray wrapper around a masked pint quantity loses it.
+    The `arrays` environment runs `tests/test_array_libraries.py` against real JAX,
+    PyTorch, and xarray arrays, with PyTorch left out on Linux, where its PyPI wheels
+    need the CUDA libraries. No test converts an array from a GPU: GitHub's GPU runners
+    need an organization on a paid plan.
 
 ## Lessons
 

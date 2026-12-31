@@ -76,6 +76,13 @@ docs = [
   "nbconvert",
   "zensical>=0.1",
 ]
+arrays = [
+  "jax",
+  # PyPI's Linux wheels of PyTorch need the CUDA libraries, which take gigabytes.
+  "torch; sys_platform!='linux'",
+  "xarray",
+  { include-group = "test" },
+]
 benchmark = [
   "landscapes",
   "numba",
@@ -130,6 +137,9 @@ release = { cmd = "cargo_ver=$(echo '{{ version }}' | sed -E 's/^v//; s/([0-9]+\
   { arg = "version" },
   { arg = "notes", default = "" },
 ] }
+
+[tool.pixi.feature.arrays.tasks]
+test = { cmd = "pytest tests/test_array_libraries.py", depends-on = [ "preinstall" ] }
 
 [tool.pixi.feature.benchmark.tasks]
 # The shared addopts carry coverage options, and the benchmark environment has no pytest-cov.
@@ -192,6 +202,7 @@ typecheck = { cmd = "pyright", depends-on = [ "preinstall" ] }
 dev = { features = [ "dev", "py315" ] }
 test313 = { features = [ "test", "py313" ] }
 test315 = { features = [ "test", "py315" ] }
+arrays = { features = [ "arrays", "py315" ] }
 typecheck = { features = [ "typecheck", "py315" ] }
 benchmark = { features = [ "benchmark", "py315" ] }
 # The audit resolves for this Python, so lint stays on the floor, where backports install.
