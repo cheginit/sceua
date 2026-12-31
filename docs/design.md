@@ -159,7 +159,7 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
 
 ### D-10: Python 3.13 and later
 
-- **Status:** accepted.
+- **Status:** superseded by D-23.
 - **Date:** 2026-10-23.
 - **Decision:** `requires-python` is `>=3.13`, and the tests run on 3.13, 3.15, and
     free-threaded 3.14.
@@ -210,7 +210,7 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     runs `.github/workflows/release.yml`. git-cliff writes the GitHub release notes from
     the commits since the previous final release, headed by the tag message. The notes
     of a pre-release are its tag message alone. maturin builds the wheels and the sdist
-    (D-21), the Linux x86-64 wheels must install alone on Python 3.13 and 3.15 and on
+    (D-21), the Linux x86-64 wheels must install alone on Python 3.12 and 3.15 and on
     free-threaded 3.14 and 3.15 and report the tag's version, and
     `pypa/gh-action-pypi-publish` uploads them through PyPI trusted publishing. A PR
     that changes `release.yml` builds the wheels and the sdist and stops there. The
@@ -372,7 +372,7 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     to `requires-pixi` in `[tool.pixi.workspace]`) and passes `locked: true`, and every
     `actions/checkout` step sets `persist-credentials: false`, apart from the
     `release-notes` job, whose tag fetch needs the token in a private repository. CI
-    runs `test313`, `test314t`, `test315`, `arrays` (D-22), and `dev-install` across
+    runs `test312`, `test314t`, `test315`, `arrays` (D-22), and `dev-install` across
     `ubuntu-latest`, `macos-latest`, and `windows-latest`. `pixi r lint` runs
     `scripts/lock_sdists.py` to fail when `pixi.lock` pins a PyPI sdist outside
     `ALLOWED`. `pixi r audit` checks all dependency groups via
@@ -405,20 +405,20 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
 - **Status:** accepted; supersedes D-01 and answers Q-04.
 - **Date:** 2026-12-21.
 - **Decision:** The optimizer is the pure-Rust crate `crates/sceua-core`.
-    `crates/sceua-py` exposes it as `sceua._core` through PyO3 0.30 (`abi3-py313`),
-    `rust-numpy` 0.30, and maturin. The core draws random numbers from `xoshiro256++`
-    (Blackman and Vigna, 2021), whose `jump()` gives each complex its own stream,
-    expands 64-bit seeds with SplitMix64 (Steele et al., 2014), samples with scrambled
-    LHS (McKay et al., 1979), takes eigenvectors from `nalgebra::SymmetricEigen` with a
-    fixed sign, and orders objective values with NaN last. `numpy>=2` is the only
-    runtime dependency. `minimize()` evaluates an objective in one of four ways: as a
-    native C callback (`CCallback`, `PyCapsule`, or `LowLevelCallable`), on 2-D NumPy
-    batches (`vectorized=True`), on Rayon threads (`max_workers > 1`), or through a
-    map-like callable (`workers`). Complexes evolve against a snapshot of the best
-    point, so threads run them in parallel, and PCA recovery evaluates its points in
-    parallel too. `Result.success` requires a finite best value, so a run whose values
-    are all `+inf` reports `success=False`. `Cargo.toml` holds the only copy of the
-    version.
+    `crates/sceua-py` exposes it as `sceua._core` through PyO3 0.30 (`abi3-py312`,
+    D-23), `rust-numpy` 0.30, and maturin. The core draws random numbers from
+    `xoshiro256++` (Blackman and Vigna, 2021), whose `jump()` gives each complex its own
+    stream, expands 64-bit seeds with SplitMix64 (Steele et al., 2014), samples with
+    scrambled LHS (McKay et al., 1979), takes eigenvectors from
+    `nalgebra::SymmetricEigen` with a fixed sign, and orders objective values with NaN
+    last. `numpy>=2` is the only runtime dependency. `minimize()` evaluates an objective
+    in one of four ways: as a native C callback (`CCallback`, `PyCapsule`, or
+    `LowLevelCallable`), on 2-D NumPy batches (`vectorized=True`), on Rayon threads
+    (`max_workers > 1`), or through a map-like callable (`workers`). Complexes evolve
+    against a snapshot of the best point, so threads run them in parallel, and PCA
+    recovery evaluates its points in parallel too. `Result.success` requires a finite
+    best value, so a run whose values are all `+inf` reports `success=False`.
+    `Cargo.toml` holds the only copy of the version.
 - **Why:** Profiling showed pure-Python optimizer overhead was 76% to 97% on analytical
     objectives and serial CCE prevented scaling on GIL-releasing models (HYMOD and
     SWMM). On the 30-seed holdout (seeds 300 to 329), Rust matched or improved solve
@@ -471,6 +471,17 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     left out on Linux, where its PyPI wheels need the CUDA libraries, and the notebook
     skipped there. No test converts an array from a GPU: GitHub's GPU runners need an
     organization on a paid plan.
+
+### D-23: Python 3.12 and later
+
+- **Status:** accepted; supersedes D-10.
+- **Date:** 2026-12-31.
+- **Decision:** `requires-python` is `>=3.12`, the `abi3` wheel targets 3.12, and the
+    tests run on 3.12, 3.15, and free-threaded 3.14. Versions 0.2.0 and 0.3.0 need 3.13.
+- **Why:** Chosen by the maintainer. NumPy, SciPy, Numba, pandas, and PyO3 still support
+    3.12, and the code needs nothing newer.
+- **Limits:** NumPy 2.6 needs 3.12, so an older floor would hold users to an older
+    NumPy.
 
 ## Lessons
 

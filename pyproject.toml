@@ -10,7 +10,7 @@ description = "Shuffled Complex Evolution (SCE-UA) optimizer in Rust with a Pyth
 readme = "README.md"
 license = "MIT"
 authors = [ { name = "Taher Chegini", email = "cheginit@gmail.com" } ]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
@@ -18,6 +18,7 @@ classifiers = [
   "Operating System :: OS Independent",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
@@ -189,8 +190,8 @@ audit = "pysentry-rs . --fail-on low --ignore-while-no-fix GHSA-rr9w-vmjp-9cg9 &
 pcupdate = "pre-commit autoupdate"
 spell = "codespell -w"
 
-[tool.pixi.feature.py313.dependencies]
-python = "~=3.13.0"
+[tool.pixi.feature.py312.dependencies]
+python = "~=3.12.0"
 pip = "*"
 
 [tool.pixi.feature.py314t.dependencies]
@@ -212,18 +213,18 @@ typecheck = { cmd = "pyright", depends-on = [ "preinstall" ] }
 
 [tool.pixi.environments]
 dev = { features = [ "dev", "py315" ] }
-test313 = { features = [ "test", "py313" ] }
+test312 = { features = [ "test", "py312" ] }
 test314t = { features = [ "test", "py314t" ] }
 test315 = { features = [ "test", "py315" ] }
 arrays = { features = [ "arrays", "py315" ] }
 typecheck = { features = [ "typecheck", "py315" ] }
 benchmark = { features = [ "benchmark", "py315" ] }
 # The audit resolves for this Python, so lint stays on the floor, where backports install.
-lint = { features = [ "lint", "py313" ], no-default-feature = true }
+lint = { features = [ "lint", "py312" ], no-default-feature = true }
 docs = { features = [ "docs", "py315" ], no-default-feature = true }
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py312"
 line-length = 100
 exclude = [ ".pixi", "__pycache__" ]
 lint.select = [ "ALL" ]
@@ -339,7 +340,7 @@ max_supported_python = "3.15"
 expand_tables = [ "tool.git-cliff", "tool.pixi" ]
 
 [tool.pyright]
-pythonVersion = "3.13"
+pythonVersion = "3.12"
 typeCheckingMode = "strict"
 include = [ "src" ]
 ignore = [

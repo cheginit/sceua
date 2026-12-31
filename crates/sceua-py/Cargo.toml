@@ -14,7 +14,7 @@ doc = false
 
 [dependencies]
 numpy = "0.30"
-pyo3 = { version = "0.30", features = ["abi3-py313"] }
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
 sceua-core = { path = "../sceua-core" }
 
 [features]

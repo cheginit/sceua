@@ -74,7 +74,7 @@ through `cargo`.
 | Lint (pre-commit)          | `pixi r lint`                                           |
 | Dependency audit           | `pixi r audit`                                          |
 | Type check                 | `pixi r typecheck`                                      |
-| Test (3.13)                | `pixi r -e test313 test`                                |
+| Test (3.12)                | `pixi r -e test312 test`                                |
 | Test (3.15)                | `pixi r -e test315 test`                                |
 | Test (free-threaded 3.14)  | `pixi r -e test314t test`                               |
 | Test (array libraries)     | `pixi r -e arrays test`                                 |
@@ -92,10 +92,10 @@ through `cargo`.
 | Rust lint                  | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Rust tests                 | `cargo test --workspace`                                |
 
-Environments: `dev`, `test313`, `test314t`, `test315`, `arrays`, `typecheck`,
+Environments: `dev`, `test312`, `test314t`, `test315`, `arrays`, `typecheck`,
 `benchmark`, `lint`, `docs`.
 
-A change is done when lint, typecheck, and the tests on both test313 and test315 pass,
+A change is done when lint, typecheck, and the tests on both test312 and test315 pass,
 plus:
 
 - the three Rust checks when it touches `crates/`, `Cargo.toml`, or `clippy.toml`;
@@ -126,7 +126,7 @@ before and after on fixed problems and seeds, with the prediction written down f
     `wildcard_imports`) set to `"warn"` in `Cargo.toml`. Before writing or reviewing
     Rust, read `.agents/skills/rust-style/SKILL.md`, the Google style rules no lint
     checks.
-- Python >= 3.13, with `from __future__ import annotations` in every file outside
+- Python >= 3.12, with `from __future__ import annotations` in every file outside
     `docs/examples/`.
 - ruff with 100-character lines and `select = ["ALL"]`; pyright in strict mode. Both are
     configured in `pyproject.toml`.
@@ -168,7 +168,7 @@ before and after on fixed problems and seeds, with the prediction written down f
     notes, drafts, and review output. `CLAUDE.md` and `CLAUDE.local.md` are git-ignored
     for personal instructions. Claude Code skips this file when either exists in the
     working directory or a parent, so a personal one starts with `@AGENTS.md`.
-- A ruleset on `main` names its required checks by job: the `Test (test313, <runner>)`
+- A ruleset on `main` names its required checks by job: the `Test (test312, <runner>)`
     and `Test (test315, <runner>)` jobs, `typecheck`, and `lint` from `ci.yml`, and
     `build` from `docs.yml`. The `Test (test314t, <runner>)`, `Test (arrays, <runner>)`,
     `Install dev (<runner>)`, and `Rust` jobs run on every PR without blocking the
