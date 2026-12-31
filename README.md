@@ -52,9 +52,10 @@ For model calibration:
 
 ## Installation
 
-`sceua` needs Python 3.13 or later. PyPI has wheels for Linux (x86-64 and ARM64), macOS
-(Apple silicon), and Windows (x86-64). Releases after 0.3.0 also have wheels for
-free-threaded Python 3.14 and 3.15. Other platforms build it from source with Rust.
+`sceua` needs Python 3.12 or later. PyPI has wheels for Linux (x86-64 and ARM64), macOS
+(Apple silicon), and Windows (x86-64), for regular Python and for free-threaded 3.14 and
+3.15. Other platforms build it from source with Rust. Version 0.3.0 needs Python 3.13
+and has no wheels for free-threaded Python.
 
 ### Using `pip`
 

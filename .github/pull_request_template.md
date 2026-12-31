@@ -12,7 +12,7 @@ fixed problems and seeds, with the prediction made first. -->
 
 - [ ] `pixi r lint`
 - [ ] `pixi r typecheck`
-- [ ] `pixi r -e test313 test`
+- [ ] `pixi r -e test312 test`
 - [ ] `pixi r -e test315 test`
 - [ ] `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
     `cargo test --workspace` (needed when `crates/`, `Cargo.toml`, or `clippy.toml`
