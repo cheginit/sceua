@@ -420,7 +420,14 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     rates (HYMOD 30/30 at median -0.531479, Rastrigin 9/30 against 5/30), cut 2D
     Rosenbrock wall time by 11.8x, cut 10D Rosenbrock native `@cfunc` wall time by
     12.1x, and scaled HYMOD `@cfunc` to 7.29x over the serial baseline at 8 threads (and
-    3.14x to 3.50x on in-process SWMM at 4 to 8 threads).
+    3.14x to 3.50x on in-process SWMM at 4 to 8 threads). The README's figures date from
+    2026-12-30 on an Apple M2 Max, best of three repeats. The mean run over five seeds
+    fell from 91.4 ms in 0.2.0 to 8.0 ms on 2-D Rosenbrock and from 103 ms to 13.3 ms on
+    a 5-D sphere, both in Python. HYMOD in Numba with `nogil` took 1.48 s on one thread
+    and 0.36 s on 8. The README's C example, median of five repeats over ten seeds on
+    2026-12-31, took 8.3 ms per run against 31.2 ms for its NumPy version, with the same
+    result. On 8 threads it took 26 ms: threads slowed compiled objectives below about
+    10 µs per call and sped them up from about 20 µs.
 - **Limits:** The change is breaking, so the version moves to 0.3.0. A seed gives a
     different run than in 0.2.0, since the random generator, the snapshot of the best
     point, and the eigenvector sign are new. Input checks are stricter, and

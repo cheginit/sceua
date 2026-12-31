@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "sceua"
-description = "Shuffled Complex Evolution (SCE-UA) global optimization for model calibration."
+description = "Shuffled Complex Evolution (SCE-UA) optimizer in Rust with a Python API, for model calibration."
 readme = "README.md"
 license = "MIT"
 authors = [ { name = "Taher Chegini", email = "cheginit@gmail.com" } ]

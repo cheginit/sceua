@@ -1,4 +1,4 @@
-# SCE-UA: Shuffle Complex Evolution Algorithm for Optimization
+# SCE-UA: Shuffled Complex Evolution Algorithm for Optimization
 
 [![PyPi](https://img.shields.io/pypi/v/sceua.svg)](https://pypi.python.org/pypi/sceua)
 [![Conda Version](https://img.shields.io/conda/vn/conda-forge/sceua.svg)](https://anaconda.org/conda-forge/sceua)
@@ -12,46 +12,47 @@
 [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cheginit/sceua/HEAD?labpath=docs%2Fexamples)
 [![CodSpeed Badge](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/cheginit/sceua)
 
-SCE-UA is a lightweight Python package implementing the Shuffled Complex Evolution
-(SCE-UA) algorithm for global optimization. Designed primarily for hydrological model
-calibration, it leverages NumPy and SciPy for efficient computation and seamless
-integration into Python workflows.
+`sceua` calibrates models with the Shuffled Complex Evolution (SCE-UA) algorithm. The
+optimizer is written in Rust and has a Python API: one function, `sceua.minimize`,
+searches for the global minimum of an objective within parameter bounds, without
+gradients. The objective can be a Python function or a compiled C, C++, Fortran, or Rust
+function that the optimizer calls directly. NumPy is the only runtime dependency.
 
 Full documentation is available at
 [cheginit.github.io/sceua](https://cheginit.github.io/sceua/).
 
-## 🌟 Features
+## Features
 
-This implementation of the **SCE-UA** algorithm incorporates several major improvements
-from the literature over the original 1994 version. These enhancements include:
+What sets `sceua` apart, new in version 0.3:
 
-- **Adaptive smoothing parameter (θ)** that adjusts based on problem scale, improving
-    numerical stability and convergence.
-- **Latin Hypercube Sampling (LHS)** for initial population generation, ensuring better
-    parameter space coverage compared to uniform random sampling.
-- **PCA-based recovery mechanism** to detect and restore lost dimensions in the
-    population.
-- **Best solution inclusion** in every complex to accelerate convergence.
-- **Optimized complex evolution strategy** with enhanced reflection, contraction, and
-    mutation operations.
-- **Automatic parameter determination** with sensible defaults based on problem
-    dimensionality.
-- **Scale-free stopping rules**: a run ends when neither the best value nor the
-    population median improves for a number of iterations, when every parameter's range
-    shrinks below a fraction of its bounds, or at an iteration or evaluation budget.
+- **Rust core, Python API**: the whole search runs in Rust. On an Apple M2 Max,
+    minimizing two cheap Python functions is 8 and 11 times faster than in version 0.2.
+- **Compiled objectives**: pass a C, C++, Fortran, or Rust function through `ctypes`, a
+    Numba `@cfunc`, or a SciPy `LowLevelCallable`. Rust calls it without going through
+    Python, and the [C example below](#compiled-objectives) runs nearly 4 times faster
+    than its NumPy version.
 
-Additionally, the package offers:
+Also new in version 0.3:
 
-- **Multithreading support** for parallel objective function evaluations using
-    threading.
-- **Detailed results object** providing in-depth insights into the optimization process
-    suitable for further analysis and visualization.
-- **Type hinting and modern Python implementation**, ensuring maintainability and
-    adherence to best coding practices.
+- **Parallel search**: complexes evolve on several threads if the objective releases
+    Python's global interpreter lock (GIL), or a process pool evaluates the points. A
+    HYMOD model compiled with Numba calibrates 4 times faster on 8 threads than on one.
+- **Batch objectives**: evaluate many parameter sets in one call, with NumPy, JAX,
+    PyTorch, pandas, or xarray.
 
-## 📦 Installation
+For model calibration:
 
-Choose your preferred installation method:
+- **Failed model runs**: return NaN for a failed simulation, and the search ranks it
+    last and goes on.
+- **Reproducible results**: if the objective is deterministic, a seed gives the same
+    result with any number of threads or processes.
+- **Full history**: the result holds every evaluated parameter set and its value. For
+    long runs, `record_history=False` saves that memory.
+
+## Installation
+
+`sceua` needs Python 3.13 or later. PyPI has wheels for Linux (x86-64 and ARM64), macOS
+(Apple silicon), and Windows (x86-64). Other platforms build it from source with Rust.
 
 ### Using `pip`
 
@@ -67,110 +68,171 @@ micromamba install -c conda-forge sceua
 
 Alternatively, you can use `conda` or `mamba`.
 
-## 🚀 Quick Start Guide
+## Quick Start Guide
 
-The SCE-UA package has one main function called `minimize`, which is used to optimize a
-given objective function. The API follows a similar pattern to `scipy.optimize.minimize`
-for easy adoption.
+`sceua.minimize` takes an objective function and a `(min, max)` pair for each parameter,
+much like `scipy.optimize.minimize`. This example recovers the four parameters of a
+streamflow recession:
+
+```python
+import numpy as np
+import sceua
+
+
+def recession(params, t):
+    """Streamflow that drains from two linear reservoirs."""
+    q0, k_fast, k_slow, split = params
+    return q0 * (split * np.exp(-t / k_fast) + (1 - split) * np.exp(-t / k_slow))
+
+
+def rmse(params, t, obs):
+    return np.sqrt(np.mean((recession(params, t) - obs) ** 2))
+
+
+t = np.arange(60)
+true_params = [12.0, 3.0, 40.0, 0.7]
+obs = recession(true_params, t)
+
+bounds = [(1, 50), (1, 10), (10, 100), (0, 1)]
+result = sceua.minimize(rmse, bounds, args=(t, obs), seed=42)
+
+print(result.x.round(2))  # [12.   3.  40.   0.7]
+```
+
+### Compiled Objectives
+
+If your model is already compiled, pass it to the optimizer with `ctypes`. This is the
+same objective in C, saved as `recession.c`:
+
+```c
+#include <math.h>
+#include <stddef.h>
+
+int rmse(const double *x, size_t n_dim, double *out, void *data) {
+    const double *obs = data;
+    double sum = 0.0;
+    for (int t = 0; t < 60; t++) {
+        double q = x[0] * (x[3] * exp(-t / x[1]) + (1 - x[3]) * exp(-t / x[2]));
+        sum += (q - obs[t]) * (q - obs[t]);
+    }
+    *out = sqrt(sum / 60);
+    return 0;
+}
+```
+
+On Linux or macOS, build a shared library from it:
+
+```console
+cc -O3 -shared -fPIC recession.c -o recession.so -lm
+```
+
+Then pass the address of the function, and the address of the observations as
+`user_data`:
+
+```python
+import ctypes
+
+lib = ctypes.CDLL("./recession.so")
+address = ctypes.cast(lib.rmse, ctypes.c_void_p).value
+func = sceua.CCallback(address, user_data=obs.ctypes.data, owner=lib)
+result = sceua.minimize(func, bounds, seed=42)
+
+print(result.x.round(2))  # [12.   3.  40.   0.7]
+```
+
+A function in another language needs the same C interface: `extern "C"` in C++,
+`bind(c)` in Fortran, or `#[unsafe(no_mangle)]` and `extern "C"` in Rust. The optimizer
+cannot check that interface, and a mismatch can crash Python. The
+[API reference](https://cheginit.github.io/sceua/api/#compiled-objectives) has a Numba
+example and the other signatures.
+
+### Ways to Evaluate the Objective
+
+Pick the row that matches your objective. Every call runs the same search:
+
+| Objective                                                                                                                   | Call                                             |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Python function of one parameter set                                                                                        | `sceua.minimize(func, bounds)`                   |
+| Python function of a batch, in [NumPy, JAX, PyTorch, or xarray](https://cheginit.github.io/sceua/examples/array_libraries/) | `sceua.minimize(func, bounds, vectorized=True)`  |
+| Thread-safe Python function that releases the GIL, such as a Numba `nogil` model                                            | `sceua.minimize(func, bounds, max_workers=8)`    |
+| Any other Python function that worker processes can import, with a `ProcessPoolExecutor` as `pool`                          | `sceua.minimize(func, bounds, workers=pool.map)` |
+| Compiled function, wrapped in a `CCallback` as in the [C example](#compiled-objectives)                                     | `sceua.minimize(func, bounds)`                   |
+
+A batch function receives a NumPy array with one row per parameter set and returns one
+value per row. A run uses only one of `vectorized`, `max_workers`, and `workers`.
+
+A thread-safe compiled function of one parameter set also takes `max_workers`. On an
+Apple M2 Max, threads pay off once one call takes about 20 µs, and below 10 µs one
+thread is faster.
 
 ### Key Parameters
 
-The most important tuning parameters are **`n_complexes`** and **`n_points_complex`**
-for all cases, while **`pca_freq`** and **`pca_tol`** are particularly relevant for
-problems with highly correlated parameters and/or high dimensionality. Default values
-are set to reasonable standards, but you can adjust them as needed for your specific
-problem.
+`n_complexes` and `n_points_complex` set the population size. A larger population covers
+more of the parameter space and takes more evaluations. The defaults grow with the
+number of parameters.
 
-For more details, refer to the [API reference](https://cheginit.github.io/sceua/api/).
+`pca_freq` and `pca_tol` matter most with many or strongly correlated parameters. They
+set how often the search checks whether its population has collapsed along a direction,
+and how flat it must be to count as collapsed.
 
-### Example Usage
+A run stops after the iteration that reaches the budget, `max_evals`, so it can exceed
+the budget by a few evaluations.
 
-The signature for the objective function can be either:
-
-```python
-def objective(params: FloatArray) -> float:
-    """Objective function to minimize."""
-    # Your implementation here
-```
-
-or
-
-```python
-def objective(params: FloatArray, *args: Any) -> float:
-    """Objective function to minimize."""
-    # Your implementation here
-```
-
-where `params` is a NumPy array of parameters to optimize, and `args` is a tuple of
-additional arguments to pass to the objective function. The function should return a
-single floating-point value representing the objective function value.
-
-Here's a simple example of how to use the package:
-
-```python
-from typing import Any
-import numpy as np
-from numpy.typing import NDArray
-
-import sceua
-
-FloatArray = NDArray[np.floating[Any]]
-
-
-def objective(params: FloatArray, *args: Any) -> float:
-    """Objective function to minimize."""
-    sim_arg1, sim_arg2, obs = args
-    sim = simulation_func(params, sim_arg1, sim_arg2)
-    return metric_func(sim, obs)
-
-
-# Define parameter bounds as a sequence of (min, max) pairs
-bounds = [(lower1, upper1), (lower2, upper2), ..., (lowerN, upperN)]
-
-# Run optimization
-result = sceua.minimize(objective, bounds, args=(sim_arg1, sim_arg2, obs), seed=42, max_workers=8)
-
-# Access the optimization results
-best_params = result.x
-best_function_value = result.fun
-num_iterations = result.nit
-num_function_evaluations = result.nfev
-```
+The [API reference](https://cheginit.github.io/sceua/api/) describes every parameter.
 
 ### Result Object
 
-The `result` object contains the following attributes:
+`result` has these attributes:
 
 - `x` (`numpy.ndarray`): Best parameters found.
 - `fun` (`float`): Best function value corresponding to the best parameters.
 - `nit` (`int`): Number of iterations.
-- `nfev` (`int`): Number of function evaluations.
+- `nfev` (`int`): Number of parameter sets evaluated.
 - `message` (`str`): Message describing the termination reason.
-- `success` (`bool`): Whether the optimization was successful.
-- `xv` (`numpy.ndarray`): All evaluated parameter sets.
-- `funv` (`numpy.ndarray`): Function values for all evaluated parameter sets.
+- `success` (`bool`): Whether `fun` is finite.
+- `xv` (`numpy.ndarray`): All evaluated parameter sets, empty with
+    `record_history=False`.
+- `funv` (`numpy.ndarray`): Function values for all evaluated parameter sets, empty with
+    `record_history=False`.
 
 ### Visualization
 
-The result attributes can be used to create convergence plots and analyze optimization
-performance:
+This plots the best value found so far, in blue, and the cumulative regret, in red:
 
 ```python
 import matplotlib.pyplot as plt
 
 
+evaluations = np.arange(1, result.nfev + 1)
 _, ax1 = plt.subplots()
-ax1.plot(np.minimum.accumulate(results.funv))
+ax1.plot(evaluations, np.fmin.accumulate(result.funv))
 ax2 = ax1.twinx()
 ax2.set_yscale("log")
-ax2.plot(np.cumsum(results.funv - true_min), color="r")
+ax2.plot(evaluations, np.nancumsum(result.funv - result.fun), color="r")
 ```
 
 ![Convergence](https://raw.githubusercontent.com/cheginit/sceua/main/docs/examples/images/convergence.png)
 
 Check the [docs](https://cheginit.github.io/sceua/) for more examples and API details.
 
-## 📚 References
+## Algorithm
+
+This implementation adds to the original SCE-UA algorithm:
+
+- **Latin Hypercube Sampling (LHS)** spreads the initial population evenly over each
+    parameter's range.
+- **Adaptive smoothing parameter (θ)**, set from the width of the bounds, shifts new
+    points toward the best one to speed up convergence.
+- **PCA-based recovery** detects when the population has collapsed along a direction and
+    spreads points along it again.
+- **Best point in every complex**: each complex evolves with the best point of the
+    population.
+- **Automatic population size**, set from the number of parameters.
+- **Scale-free stopping rules**: a run ends when neither the best value nor the
+    population median improves for a number of iterations, or when every parameter's
+    range shrinks below a fraction of its bounds.
+
+## References
 
 This package is based on the following references:
 
@@ -194,15 +256,16 @@ This package is based on the following references:
     Research, 46(9). Portico.
     [doi:10.1029/2010wr009224](https://doi.org/10.1029/2010wr009224)
 
-Additionally, some ideas were inspired by [UQPyL](https://github.com/smasky/UQPyL) and
-[SAMBO](https://github.com/sambo-optimization/sambo) Python packages.
+Some ideas come from the Python packages [UQPyL](https://github.com/smasky/UQPyL) and
+[SAMBO](https://github.com/sambo-optimization/sambo).
 
-## 🤝 Contributing
+## Contributing
 
 We welcome contributions! Please see the
 [contributing](https://cheginit.github.io/sceua/contributing/) section for guidelines
 and instructions.
 
-## 📄 License
+## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+`sceua` is available under the
+[MIT License](https://github.com/cheginit/sceua/blob/main/LICENSE).
