@@ -145,7 +145,7 @@ test = { cmd = "pytest tests/test_array_libraries.py", depends-on = [ "preinstal
 # The shared addopts carry coverage options, and the benchmark environment has no pytest-cov.
 # The other test modules import packages that this environment lacks.
 benchmark = { cmd = "pytest tests/test_scua.py --codspeed -o 'addopts=--import-mode=importlib'", depends-on = [
-  "preinstall"
+  "preinstall",
 ] }
 
 [tool.pixi.feature.dev.tasks]
