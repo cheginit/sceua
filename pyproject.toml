@@ -192,6 +192,11 @@ spell = "codespell -w"
 python = "~=3.13.0"
 pip = "*"
 
+[tool.pixi.feature.py314t.dependencies]
+python = "~=3.14.0"
+python-freethreading = "*"
+pip = "*"
+
 [tool.pixi.feature.py315.dependencies]
 python = "~=3.15.0"
 pip = "*"
@@ -207,6 +212,7 @@ typecheck = { cmd = "pyright", depends-on = [ "preinstall" ] }
 [tool.pixi.environments]
 dev = { features = [ "dev", "py315" ] }
 test313 = { features = [ "test", "py313" ] }
+test314t = { features = [ "test", "py314t" ] }
 test315 = { features = [ "test", "py315" ] }
 arrays = { features = [ "arrays", "py315" ] }
 typecheck = { features = [ "typecheck", "py315" ] }

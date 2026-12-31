@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ctypes as ct
+import os
 import pickle
 import signal
+import sys
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -44,6 +46,15 @@ def test_build_hash_freshness_check(tmp_path: Path) -> None:
     (tmp_path / "Cargo.toml").write_text("[workspace]\n# modified\n", encoding="utf-8")
     h2 = _compute_rust_source_hash(tmp_path)
     assert h1 != h2
+
+
+# Keyed on the environment, so a regular Python in test314t fails the test.
+@pytest.mark.skipif(
+    os.environ.get("PIXI_ENVIRONMENT_NAME") != "test314t", reason="needs free-threaded Python"
+)
+def test_free_threaded_python_keeps_the_gil_off() -> None:
+    """An extension that does not declare support turns the GIL back on when imported."""
+    assert not sys._is_gil_enabled()
 
 
 def test_native_ccallback_and_capsule_validation() -> None:

@@ -17,8 +17,8 @@ fixed problems and seeds, with the prediction made first. -->
 - [ ] `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
     `cargo test --workspace` (needed when `crates/`, `Cargo.toml`, or `clippy.toml`
     changed)
-- [ ] `pixi r -e arrays test`, `pixi r benchmark`, or `pixi r audit` (needed when
-    `AGENTS.md` asks for it)
+- [ ] `pixi r -e test314t test`, `pixi r -e arrays test`, `pixi r benchmark`, or
+    `pixi r audit` (needed when `AGENTS.md` asks for it)
 - [ ] `pixi r docs` (needed when `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`
     changed)
 
