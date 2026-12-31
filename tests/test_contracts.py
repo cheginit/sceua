@@ -10,7 +10,9 @@ import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
+import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
 from numba import cfunc, types
 from scipy import LowLevelCallable
@@ -258,6 +260,45 @@ def test_vectorized_parity_and_malformed_return_rejection() -> None:
         sceua.minimize(vec_fn, bounds, vectorized=True, max_workers=2, seed=0)
 
 
+def test_vectorized_objective_accepts_other_array_types() -> None:
+    def func(x: np.ndarray) -> np.ndarray:
+        return np.sum(x * x, axis=1)
+
+    options = {"seed": 0, "max_iter": 5, "vectorized": True}
+    expected = sceua.minimize(func, [(-1.0, 2.0)] * 2, **options)
+    result = sceua.minimize(lambda x: pd.Series(func(x)), [(-1.0, 2.0)] * 2, **options)
+    np.testing.assert_array_equal(result.funv, expected.funv)
+
+    # The converted array passes through the same checks as a NumPy one.
+    bad_returns = [
+        (pd.DataFrame, ValueError, "1D array"),
+        (lambda x: pd.Series(func(x)[1:]), ValueError, "length"),
+        (lambda x: pd.Series(func(x) > 0), TypeError, "dtype"),
+        (lambda x: pd.Series(func(x) + 1j), TypeError, "dtype"),
+        (lambda x: pd.Series(["bad"] * len(x), dtype=object), TypeError, "dtype"),
+    ]
+    for bad_fn, exc_type, match in bad_returns:
+        with pytest.raises(exc_type, match=match):
+            sceua.minimize(bad_fn, [(-1.0, 2.0)] * 2, **options)
+
+
+class _Wrapper:
+    """Hands NumPy the wrapped array through ``__array__``."""
+
+    def __init__(self, values: np.ndarray) -> None:
+        self._values = values
+
+    def __array__(self, dtype: object = None, copy: object = None) -> np.ndarray:
+        return self._values
+
+
+class _ForwardingWrapper(_Wrapper):
+    """Also forwards attributes, so NumPy reads the wrapped buffer and never sees the mask."""
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._values, name)
+
+
 def _masked_below_zero(x: np.ndarray) -> object:
     return np.ma.masked if x[0] < 0 else float(np.sum((x - 1) ** 2)) + 1.0
 
@@ -277,6 +318,15 @@ def _masked_below_zero_batch(x: np.ndarray, dtype: str) -> np.ndarray:
         (lambda x: _masked_below_zero_batch(x, "float64"), {"vectorized": True}),
         (lambda x: _masked_below_zero_batch(x, "int64"), {"vectorized": True}),
         (lambda x: list(_masked_below_zero_batch(x, "float64")), {"vectorized": True}),
+        (lambda x: _Wrapper(_masked_below_zero_batch(x, "float64")), {"vectorized": True}),
+        (
+            lambda x: _ForwardingWrapper(_masked_below_zero_batch(x, "float64")),
+            {"vectorized": True},
+        ),
+        (
+            lambda x: da.from_array(_masked_below_zero_batch(x, "float64")),
+            {"vectorized": True},
+        ),
     ],
 )
 def test_masked_objective_values_rank_as_nan(func, options) -> None:

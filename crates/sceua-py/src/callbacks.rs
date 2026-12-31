@@ -491,7 +491,7 @@ impl BatchEvaluator<PyErr> for PyWorkersEvaluator<'_> {
     }
 }
 
-/// Replaces the masked entries of a `numpy.ma.MaskedArray` with NaN, which ranks worst,
+/// Replaces the masked entries of an array that has `filled` with NaN, which ranks worst,
 /// since the data under a mask is often a missing-value sentinel.
 fn fill_masked<'py>(array: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     if !array.hasattr("filled")? {
@@ -555,7 +555,8 @@ pub fn extract_real_scalar(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
     })
 }
 
-/// Extracts the values that a vectorized objective returns as a NumPy array or a sequence.
+/// Extracts the values that a vectorized objective returns as a NumPy array, a sequence,
+/// or any other object with `__array__`.
 ///
 /// Rejects any result except a 1D one of `expected_len` real numbers.
 pub fn extract_batch_1d(obj: &Bound<'_, PyAny>, expected_len: usize) -> PyResult<Vec<f64>> {
@@ -619,6 +620,19 @@ pub fn extract_batch_1d(obj: &Bound<'_, PyAny>, expected_len: usize) -> PyResult
             out.push(extract_real_scalar(&item)?);
         }
         return Ok(out);
+    }
+
+    if obj.hasattr("__dask_graph__")? && !obj.call_method0("__dask_graph__")?.is_none() {
+        // Dask drops the mask of a masked array when it converts itself to NumPy.
+        return extract_batch_1d(&obj.call_method0("compute")?, expected_len);
+    }
+    if obj.hasattr("__array__")? {
+        // `asanyarray` keeps a masked array masked, where `asarray` exposes the data under it.
+        let array = obj
+            .py()
+            .import("numpy")?
+            .call_method1("asanyarray", (fill_masked(obj)?,))?;
+        return extract_batch_1d(&array, expected_len);
     }
 
     Err(PyTypeError::new_err(format!(
