@@ -1,4 +1,5 @@
-//! Gather/scatter Competitive Complex Evolution (CCE) for pointwise and batch paths.
+//! Gather/scatter Competitive Complex Evolution (CCE; Duan et al., 1992) for pointwise and
+//! batch paths.
 
 use crate::config::Bounds;
 use crate::eval;
