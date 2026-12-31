@@ -4,19 +4,20 @@ channels:
 - nodefaults
 dependencies:
 - python >=3.13
-- sceua
+- sceua >=0.3
 # notebooks
 - folium
 - geopandas >=1
 - hydrosignatures >=0.19.3
 - ipykernel
 - ipywidgets
-- landscapes
+- jax
 - mapclassify
 - matplotlib
 - netcdf4
 - numba
 - pandas >=2
 - pytest
+- pytorch-cpu
 - rioxarray
 - xarray
