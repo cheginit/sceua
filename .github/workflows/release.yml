@@ -7,6 +7,10 @@ on:
     - v[0-9]+.[0-9]+.[0-9]+
     - v[0-9]+.[0-9]+.[0-9]+rc[0-9]+
     - v[0-9]+.[0-9]+.[0-9]+[ab][0-9]+
+  # A PR that changes this file builds the wheels and the sdist, and publishes nothing.
+  pull_request:
+    paths:
+    - .github/workflows/release.yml
 
 permissions: {}
 
@@ -23,8 +27,10 @@ jobs:
         persist-credentials: false
     # A tag pushed by hand on a commit outside main or mismatching Cargo.toml stops here.
     # Normalize PEP 440 prerelease tags (v0.3.0rc1, v0.3.0a1, v0.3.0b1) to Cargo SemVer.
-    - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-    - run: |
+    - if: github.event_name == 'push'
+      run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+    - if: github.event_name == 'push'
+      run: |
         cargo_ver=$(echo "${GITHUB_REF_NAME#v}" | sed -E 's/([0-9]+\.[0-9]+\.[0-9]+)rc([0-9]+)$/\1-rc.\2/; s/([0-9]+\.[0-9]+\.[0-9]+)a([0-9]+)$/\1-alpha.\2/; s/([0-9]+\.[0-9]+\.[0-9]+)b([0-9]+)$/\1-beta.\2/')
         grep -q "^version = \"${cargo_ver}\"$" Cargo.toml
 
@@ -98,6 +104,8 @@ jobs:
   smoke-test:
     name: Smoke test wheel (${{ matrix.python }})
     needs: [build-wheels, build-sdist]
+    # Skipping this job on a PR also skips the release notes and the upload, which need it.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
