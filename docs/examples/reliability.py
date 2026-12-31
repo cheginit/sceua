@@ -8,7 +8,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.6
+#       jupytext_version: 1.19.8
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -25,7 +25,7 @@
 # 2. Changing the units of a parameter leaves the best calibrated NSE unchanged.
 # 3. One-parameter problems and integer starting points work, and starting points outside the
 #    bounds are rejected.
-# 4. Parameter sets where the model returns NaN are skipped, and a run where every value is NaN
+# 4. Parameter sets where the model returns NaN rank last, and a run where every value is NaN
 #    reports failure.
 # 5. The evaluation budget, `max_evals`, is honored.
 #
@@ -198,8 +198,8 @@ for r in runs.values():
 # 0.01 to 0.14. The optimizer checks whether its population has collapsed onto a lower-dimensional
 # subspace and, when it has, spreads some points along the lost direction
 # ([Chu et al., 2010](https://doi.org/10.1029/2010WR009224)). That check works on parameters scaled
-# to [0, 1] by their bounds. In raw units the narrow `k_s` range looked collapsed next to `c_max` on
-# every iteration, and a tenth of the population was moved each time.
+# to [0, 1] by their bounds. In raw units the narrow `k_s` range would look collapsed next to `c_max`
+# on every iteration, and each check would move a tenth of the population.
 #
 # To check, calibrate again with `c_max` in meters:
 
@@ -301,7 +301,7 @@ assert not failed.success
 assert np.isnan(failed.funv).all()
 
 # %% [markdown]
-# Masking or filling the gap before computing NSE fixes it.
+# Leaving the missing day out of both series, or filling it, before computing NSE fixes it.
 
 # %% [markdown]
 # ## 5. Evaluation budget
@@ -349,10 +349,19 @@ import matplotlib.pyplot as plt
 fig, ax = plt.subplots(figsize=(7, 4))
 for seed, r in runs.items():
     label = "c_max in mm" if seed == 0 else None
-    ax.plot(-np.minimum.accumulate(r.funv), color="C0", alpha=0.6, label=label)
+    evaluations = np.arange(1, r.nfev + 1)
+    ax.plot(evaluations, -np.minimum.accumulate(r.funv), color="C0", alpha=0.6, label=label)
 for seed, r in runs_m.items():
     label = "c_max in m" if seed == 0 else None
-    ax.plot(-np.minimum.accumulate(r.funv), color="C1", ls="--", alpha=0.8, label=label)
+    evaluations = np.arange(1, r.nfev + 1)
+    ax.plot(
+        evaluations,
+        -np.minimum.accumulate(r.funv),
+        color="C1",
+        ls="--",
+        alpha=0.8,
+        label=label,
+    )
 ax.set_xscale("log")
 ax.set_ylim(0.4, 0.55)
 ax.set_xlabel("Evaluations")
