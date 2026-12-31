@@ -161,7 +161,8 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
 
 - **Status:** accepted.
 - **Date:** 2026-10-23.
-- **Decision:** `requires-python` is `>=3.13`, and the tests run on 3.13 and 3.15.
+- **Decision:** `requires-python` is `>=3.13`, and the tests run on 3.13, 3.15, and
+    free-threaded 3.14.
 - **Why:** Chosen by the maintainer.
 - **Rejected:** Keeping 3.10 through 3.12, which released versions support.
 
@@ -369,7 +370,7 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     to `requires-pixi` in `[tool.pixi.workspace]`) and passes `locked: true`, and every
     `actions/checkout` step sets `persist-credentials: false`, apart from the
     `release-notes` job, whose tag fetch needs the token in a private repository. CI
-    runs `test313`, `test315`, `arrays` (D-22), and `dev-install` across
+    runs `test313`, `test314t`, `test315`, `arrays` (D-22), and `dev-install` across
     `ubuntu-latest`, `macos-latest`, and `windows-latest`. `pixi r lint` runs
     `scripts/lock_sdists.py` to fail when `pixi.lock` pins a PyPI sdist outside
     `ALLOWED`. `pixi r audit` checks all dependency groups via
