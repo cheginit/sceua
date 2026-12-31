@@ -212,7 +212,8 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     of a pre-release are its tag message alone. maturin builds the wheels and the sdist
     (D-21), the Linux x86-64 wheels must install alone on Python 3.13 and 3.15 and on
     free-threaded 3.14 and 3.15 and report the tag's version, and
-    `pypa/gh-action-pypi-publish` uploads them through PyPI trusted publishing. The
+    `pypa/gh-action-pypi-publish` uploads them through PyPI trusted publishing. A PR
+    that changes `release.yml` builds the wheels and the sdist and stops there. The
     GitHub releases page is the changelog.
 - **Why:** Trusted publishing stores no PyPI token.
 - **Rejected:** A tracked `CHANGELOG.md`, which needs a commit on `main` before every

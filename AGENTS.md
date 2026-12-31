@@ -109,7 +109,8 @@ plus:
 - `pixi r docs` when it touches `docs/`, `README.md`, `AGENTS.md`, or `zensical.toml`.
 
 On every PR, `.github/workflows/codspeed.yml` runs the benchmarks, `docs.yml` builds the
-site, and `ci.yml` runs the rest. `docs.yml` also deploys `main` to GitHub Pages.
+site, and `ci.yml` runs the rest. `docs.yml` also deploys `main` to GitHub Pages. A PR
+that changes `release.yml` also builds the wheels and the sdist without publishing.
 
 A change to the search itself (any file in `crates/sceua-core/src/` except `error.rs`,
 `eval.rs`, and `lib.rs`, or the defaults of `minimize()`) also reports solution quality
