@@ -1,6 +1,6 @@
 name: 🐛 Bug Report
 description: File a bug report to help us improve
-labels: [bug, needs triage]
+labels: [bug]
 body:
 - type: textarea
   id: what-happened
@@ -40,9 +40,9 @@ body:
       - [Craft Minimal Bug Reports](http://matthewrocklin.com/blog/work/2018/02/28/minimal-bug-reports)
 
     options:
-    - label: Minimal example — the example is as focused as reasonably possible to demonstrate the underlying issue.
-    - label: Complete example — the example is self-contained, including all data and the text of any traceback.
-    - label: New issue — a search of GitHub Issues suggests this is not a duplicate.
+    - label: 'Minimal example: the example is as focused as reasonably possible to demonstrate the underlying issue.'
+    - label: 'Complete example: the example is self-contained, including all data and the text of any traceback.'
+    - label: 'New issue: a search of GitHub Issues suggests this is not a duplicate.'
 
 - type: textarea
   id: log-output
@@ -63,12 +63,8 @@ body:
   attributes:
     label: Environment
     description: |
-      Paste the output of `async_retriever.show_versions()` between the `<details>` tags, leaving an empty line following the opening tag.
-    value: |
-      <details>
+      Paste the output of this command:
 
-
-
-      </details>
+      `python -c "import platform, numpy, sceua; print(platform.platform(), platform.python_version(), sceua.__version__, numpy.__version__)"`
   validations:
     required: true
