@@ -427,6 +427,27 @@ Derivatives, constraints beyond bounds, and multiple objectives are out of scope
     build from sdist with a Rust toolchain. Do not call `os.fork()` inside an objective
     while Rayon worker threads are active on Linux.
 
+### D-22: Arrays cross the boundary as NumPy
+
+- **Status:** accepted.
+- **Date:** 2026-12-30.
+- **Decision:** Python objectives receive NumPy float64 arrays, and a vectorized
+    objective may return a sequence or any other object with `__array__`, which
+    `extract_batch_1d()` converts to NumPy and checks like any other array. `Result`
+    holds NumPy arrays.
+- **Why:** A JAX or PyTorch objective can return its result as it is, and the package
+    gains no runtime dependency.
+- **Rejected:** Full support for the Python array API standard, where the result has the
+    array type of the input. The optimizer runs on the CPU in Rust and stores float64
+    (D-09, D-21), and it sends small batches: at most 10 points per call after the
+    initial sample in a default 5-D run. On an Apple M-series GPU a 7-point Rosenbrock
+    call took 371 µs in PyTorch, against 4 µs in NumPy.
+- **Limits:** A PyTorch tensor on a GPU, or one that tracks gradients, raises PyTorch's
+    own error, which names the call that fixes it. Some libraries drop the mask of a
+    masked array inside `__array__`, and the data under it then counts as a score.
+    `extract_batch_1d()` keeps the mask of a Dask array and of an object with `filled`,
+    such as a pint quantity. An xarray wrapper around a masked pint quantity loses it.
+
 ## Lessons
 
 ### L-01: Moved points kept the values of where they had been

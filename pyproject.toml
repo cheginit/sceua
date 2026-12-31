@@ -59,6 +59,8 @@ dev = [
 ]
 test = [
   "coverage[toml]",
+  # The contract tests return a real masked Dask array, whose `__array__` drops the mask.
+  "dask",
   "landscapes",
   # The HYMOD model in conftest.py and the example notebooks is compiled with numba.
   "numba",

@@ -362,7 +362,9 @@ def minimize(
 
         - Python scalar callable ``func(x, *args) -> float`` (1D float64 array ``x``).
         - Vectorized callable ``func(X, *args) -> 1D array`` when ``vectorized=True``
-          (2D contiguous float64 array ``X`` of shape ``(k, n_dim)``).
+          (2D contiguous float64 NumPy array ``X`` of shape ``(k, n_dim)``). The result
+          may be a sequence or any array with ``__array__``, such as one from JAX, PyTorch,
+          pandas, or xarray. A PyTorch or CuPy array on a GPU must first be copied to the CPU.
         - Native C callback via :class:`CCallback`, ``PyCapsule``, or
           ``scipy.LowLevelCallable``, with a signature that :class:`CCallback` lists.
     bounds : sequence of tuples
