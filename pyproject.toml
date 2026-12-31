@@ -135,7 +135,8 @@ sceua = { path = ".", editable = true }
 preinstall = "maturin develop --skip-install"
 # Tags only a commit already on origin/main whose Cargo.toml carries the tag's version
 # (normalizing PEP 440 prereleases such as v0.3.0rc1 to Cargo SemVer 0.3.0-rc.1).
-release = { cmd = "cargo_ver=$(echo '{{ version }}' | sed -E 's/^v//; s/([0-9]+\\.[0-9]+\\.[0-9]+)rc([0-9]+)$/\\1-rc.\\2/; s/([0-9]+\\.[0-9]+\\.[0-9]+)a([0-9]+)$/\\1-alpha.\\2/; s/([0-9]+\\.[0-9]+\\.[0-9]+)b([0-9]+)$/\\1-beta.\\2/') && git show HEAD:Cargo.toml | grep -q \"^version = \\\"${cargo_ver}\\\"$\" && git fetch origin main && git merge-base --is-ancestor HEAD origin/main && git tag -a {{ version }} {% if notes %}-F {{ notes }}{% else %}-m {{ version }}{% endif %} && git push origin refs/tags/{{ version }}", args = [
+# pixi's task shell expands $cargo_ver but leaves ${cargo_ver} as literal text.
+release = { cmd = "cargo_ver=$(echo '{{ version }}' | sed -E 's/^v//; s/([0-9]+\\.[0-9]+\\.[0-9]+)rc([0-9]+)$/\\1-rc.\\2/; s/([0-9]+\\.[0-9]+\\.[0-9]+)a([0-9]+)$/\\1-alpha.\\2/; s/([0-9]+\\.[0-9]+\\.[0-9]+)b([0-9]+)$/\\1-beta.\\2/') && git show HEAD:Cargo.toml | grep -q \"^version = \\\"$cargo_ver\\\"$\" && git fetch origin main && git merge-base --is-ancestor HEAD origin/main && git tag -a {{ version }} {% if notes %}-F {{ notes }}{% else %}-m {{ version }}{% endif %} && git push origin refs/tags/{{ version }}", args = [
   { arg = "version" },
   { arg = "notes", default = "" },
 ] }
