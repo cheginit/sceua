@@ -22,12 +22,12 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+    - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
       with:
         pixi-version: v0.87.0 # Dependabot does not bump this; keep it equal to requires-pixi
         environments: benchmark
         locked: true
-    - uses: CodSpeedHQ/action@78102a468f96d8e0ccb92d0ec49425753fc42062 # v5.6.0
+    - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
       env:
         # Keep the symbol table so flamegraphs name the Rust frames (D-17).
         CARGO_PROFILE_RELEASE_STRIP: false
