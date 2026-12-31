@@ -156,42 +156,15 @@ before and after on fixed problems and seeds, with the prediction written down f
     `conftest.py`, and `.agents/`.
 - After a change to an environment's Python version, a local environment can keep stale
     packages and miss their entry points. Run `pixi reinstall -e <env>`.
-- `docs/index.md` only includes `README.md`, and `docs/contributing.md` only includes
-    this file. Edit the source files. Links in both must be absolute URLs: a relative
-    link resolves against the site, where its target does not exist, and the strict
-    build does not catch it.
-- Each example in `docs/examples/` is a notebook paired with a jupytext `py:percent`
-    script; edit either and commit both, the notebook with its outputs. `pixi r nb-run`
-    syncs and executes them in the `dev` environment. `calibration.ipynb` downloads its
-    data from the USGS NLDI and NWIS services and from GridMET when run.
-- `pixi r docs` converts each notebook into a Markdown page beside it without running
-    it. The generated `.md` files and `*_files/` folders are git-ignored, apart from
-    `index.md`. The site also publishes the `.ipynb` and `.py` files, so a link to
-    `other.ipynb` downloads the notebook; link `other.md` to reach its page.
-- `tests/test_examples.py` runs the code cells of the notebooks it lists, skipping cells
-    tagged `docs-only`, so an example's `assert` statements are tests. Plotting cells
-    carry that tag because the test environments have no matplotlib.
-- Each notebook gets a card in `docs/examples/index.md` with a thumbnail in
-    `docs/examples/images/`, following the existing card. The strict build fails if a
-    card links to a notebook that does not exist.
-- `pixi r docs` also writes the git-ignored `docs/roadmap.md` from the GitHub milestones
-    and issues and `docs/whats-new.md` from the GitHub releases, so a docs build fails
-    without network access. The repository comes from `GITHUB_REPOSITORY`, else from the
-    `origin` remote. Past the anonymous limit of 60 requests an hour, set
-    `GITHUB_TOKEN`.
-- `docs/.nav.yml` orders the site nav. A page it omits still appears at the end of its
-    section, so list a new page where it belongs.
-- `pixi r nb-sync` and `pixi r nb-pair` copy whichever of a notebook and its script has
-    the newer modification time over the other. A checkout or rebase resets those times,
-    so an edit can be overwritten by the stale side. Regenerate the stale side
-    explicitly, for example
-    `pixi r -e dev jupytext --to py:percent docs/examples/<name>.ipynb`.
+- Before editing `docs/`, `README.md`, this file, `zensical.toml`, or an example
+    notebook, read `.agents/skills/docs-site/SKILL.md`. It holds the mistakes the strict
+    docs build does not catch.
 - Skills live in `.agents/skills/`, `.claude/skills` is a symlink to it for Claude Code,
-    and `.claude/rules/rust-style.md` points Claude Code to the Rust skill when it opens
-    a `.rs` file. The rest of `.agents/` and `.claude/` is git-ignored for local notes,
-    drafts, and review output. `CLAUDE.md` and `CLAUDE.local.md` are git-ignored for
-    personal instructions. Claude Code skips this file when either exists in the working
-    directory or a parent, so a personal one starts with `@AGENTS.md`.
+    and `.claude/rules/` points Claude Code to the Rust and docs skills when it opens a
+    file they cover. The rest of `.agents/` and `.claude/` is git-ignored for local
+    notes, drafts, and review output. `CLAUDE.md` and `CLAUDE.local.md` are git-ignored
+    for personal instructions. Claude Code skips this file when either exists in the
+    working directory or a parent, so a personal one starts with `@AGENTS.md`.
 - A ruleset on `main` names its required checks by job: the `Test (test313, <runner>)`
     and `Test (test315, <runner>)` jobs, `typecheck`, and `lint` from `ci.yml`, and
     `build` from `docs.yml`. The `Test (arrays, <runner>)`, `Install dev (<runner>)`,
