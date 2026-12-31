@@ -8,7 +8,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.6
+#       jupytext_version: 1.19.8
 #   kernelspec:
 #     display_name: dev
 #     language: python
@@ -21,21 +21,21 @@
 # %% [markdown]
 # ## Introduction
 #
-# In this tutorial, we demonstrate capabilities of the `sceua` package through calibration of HYdrological MODel [(HYMOD)](https://piahs.copernicus.org/articles/368/180/2015/piahs-368-180-2015.pdf) for a watershed in the US. We obtain the required input data for running the model from various web services. HYMOD is a parsimonious conceptual rainfall-runoff model that operates on a daily time step. It is based on the theory of runoff yield under excess infiltration and employs a probability-distributed principle to describe the spatial variability of water storage capacity within a basin.
+# This tutorial uses `sceua` to calibrate the HYdrological MODel [(HYMOD)](https://piahs.copernicus.org/articles/368/180/2015/piahs-368-180-2015.pdf) for a watershed in the US, with input data from web services. HYMOD is a conceptual rainfall-runoff model with five parameters and a daily time step. It is based on the theory of runoff yield under excess infiltration and uses a probability distribution to describe how the water storage capacity varies within a basin.
 #
-# The model structure incorporates components for runoff generation and routing, dividing runoff into quick flow (routed through three identical quick flow tanks) and slow flow (routed through a parallel slow flow tank) based on model parameters. The figure below illustrates the flowchart of HYMOD:
+# The model generates runoff and divides it into quick flow, routed through three identical tanks, and slow flow, routed through one parallel tank:
 #
 # <img src="https://raw.githubusercontent.com/hyriver/hysetter/main/docs/examples/images/hymod-flowchart.png" alt="HYMOD Flowchart" style="width: 500px;"/>
 #
-# The model parameters and their ranges are presented in the following table:
+# The model parameters and their ranges are:
 #
 # | Parameter | Description | Range |
 # | --- | --- | --- |
 # | $C_\mathrm{max}$ | Maximum storage capacity | 1-1500 [mm] |
 # | $B_\mathrm{exp}$ | Degree of spatial variability of the soil moisture capacity | 0-2 [-] |
 # | $\alpha$ | Factor for dividing flow into slow and quick releases | 0-1 [-] |
-# | $K_s$ | Residence time of the slow release reservoir | 0-0.14 [day $^{-1}$] |
-# | $K_q$ | Residence time of the three quick release reservoirs | 0.14-1 [day $^{-1}$] |
+# | $K_s$ | Fraction of the slow release reservoir that drains per day | 0-0.14 [day $^{-1}$] |
+# | $K_q$ | Fraction of each of the three quick release reservoirs that drains per day | 0.14-1 [day $^{-1}$] |
 
 # %% [markdown]
 # ## Model Implementation
@@ -122,7 +122,7 @@ def run_hymod(
 # %% [markdown]
 # ## Data Preparation
 #
-# For calibrating the model parameters, we use the SCE-UA algorithm. We use the observed streamflow data for calibration with Nash-Sutcliffe Efficiency (NSE) as the objective function.
+# We calibrate the model with the SCE-UA algorithm against observed streamflow, with the Nash-Sutcliffe Efficiency (NSE) as the objective function.
 
 # %% [markdown]
 # To run the model, we require the following data:
@@ -130,7 +130,7 @@ def run_hymod(
 # 2. Forcing data (precipitation and potential evapotranspiration, PET)
 # 3. Daily streamflow observations at the watersheds' outlets
 #
-# The most convenient way of obtaining them is using [HyRiver](https://docs.hyriver.io) software stack or [HySetter](https://hysetter.readthedocs.io/latest/) which is built on top of HyRiver. The HyRiver packages provide access to many web services and APIs to acquire the data that we need for this tutorial. However, for simplicity, we directly use the the web services to obtain the data.
+# The [HyRiver](https://docs.hyriver.io) packages, and [HySetter](https://hysetter.readthedocs.io/latest/), which is built on them, can download all of these. For simplicity, this tutorial calls the web services directly.
 #
 # We select [01666500](https://waterdata.usgs.gov/monitoring-location/01666500/#parameterCode=00065&period=P7D&showMedian=false) as the target watershed.
 
@@ -150,7 +150,7 @@ data_dir.mkdir(exist_ok=True)
 station_id = "01666500"
 
 # %% [markdown]
-# Let's start by getting the geometry of the upstream drainage area of this watershed. We use the [NLDI](https://waterdata.usgs.gov/blog/nldi-intro/) web service. Alternatively, we can use [PyNHD](https://docs.hyriver.io/readme/pynhd.html) to get the watershed data.
+# We get the geometry of the upstream drainage area from the [NLDI](https://waterdata.usgs.gov/blog/nldi-intro/) web service. [PyNHD](https://docs.hyriver.io/readme/pynhd.html) can also download it.
 
 # %%
 basin = gpd.read_file(
@@ -164,7 +164,7 @@ area_sqm = basin.to_crs(5070).area.sum()
 basin.explore()
 
 # %% [markdown]
-# For getting streamflow observations we use the [NWIS](https://waterdata.usgs.gov/nwis/) web service. Note that the streamflow data in NWIS is in cubic feet per second, so we need to convert it to millimeters per day. We do so by multiplying the streamflow data by 0.02832 (to cubic meter per second), 86,400 (the number of seconds in a day), and 1,000 (to convert from m to mm), then dividing by the watershed area. Alternatively, we can use [PyGeoHydro](https://docs.hyriver.io/readme/pygeohydro.html) to obtain the streamflow data.
+# We get the streamflow observations from the [NWIS](https://waterdata.usgs.gov/nwis/) web service, which reports them in cubic feet per second. To convert them to millimeters per day, we multiply by 0.02832 (to cubic meters per second), 86,400 (the number of seconds in a day), and 1,000 (from m to mm), then divide by the watershed area. [PyGeoHydro](https://docs.hyriver.io/readme/pygeohydro.html) can also download them.
 
 # %%
 url = f"https://waterservices.usgs.gov/nwis/dv/?format=json&sites={station_id}&startDT=2000-01-01&endDT=2019-12-31&parameterCd=00060"
@@ -181,7 +181,7 @@ qobs.index = pd.to_datetime(qobs.index)
 qobs.name = "qobs"
 
 # %% [markdown]
-# Next, let's get the forcing data for the watersheds from [GridMET](https://www.climatologylab.org/gridmet.html). Note that since HYMOD is a lump model, we must aggregate the data to the watershed scale. Alternatively, we can use [PyGridMET](https://docs.hyriver.io/readme/pygridmet.html) to obtain the forcing data.
+# Next, we get the forcing data from [GridMET](https://www.climatologylab.org/gridmet.html). HYMOD is a lumped model, so we aggregate the data to the watershed scale. [PyGridMET](https://docs.hyriver.io/readme/pygridmet.html) can also download them.
 
 # %%
 west, south, east, north = geometry.bounds
@@ -217,7 +217,7 @@ clm = clm.rio.write_crs(4326).rio.clip([geometry], crs=geo_crs)
 clm = clm.mean(dim=["lat", "lon"]).to_dataframe()[var_names.values()]
 
 # %% [markdown]
-# For calibration, we need to ensure that the dates of the streamflow data match those of the forcing data. We can do this by filtering both datasets to their common dates.
+# Calibration needs the same dates in both datasets, so we keep only the dates that the streamflow and forcing data share.
 
 # %%
 idx = qobs.index.intersection(clm.index)
@@ -229,7 +229,7 @@ clm = clm.loc[idx]
 # ## Calibration
 
 # %% [markdown]
-# We use SCE-UA to calibrate the model parameters. The objective function is the Nash-Sutcliffe Efficiency (NSE) metric. For this purpose, we need to define a function that gets as input a set of parameters and returns the NSE value. The best way to achieve this is to define a class with a `fit` method that takes the parameters as input and returns the NSE value. Note that, `scipy` minimizes the objective function, so we need to negate the NSE value.
+# The optimizer needs a function that takes a set of parameters and returns the value to minimize. We define a class that holds the data and has a `fit` method that takes the parameters. Since `sceua` minimizes, `fit` returns the negative of the NSE.
 
 
 # %%
@@ -268,9 +268,9 @@ class HYMOD:
 
 
 # %% [markdown]
-# Now, we can calibrate the model for the watershed and obtain the best parameters.
+# Now we can calibrate the model.
 #
-# THe SCE-UA package implements an improved version of the original SCE-UA algorithm. There's one main parameter that we need to set: the number of complexes. A good starting point for this paramere is three times the number of parameters. In our case, we have five parameters, so we set the number of complexes to 15. If the results are not satisfactory, we can increase the number of complexes to 20 or 30 times the number of parameters. Just note that this will increase the computation time.
+# The main setting is the number of complexes. A good starting point is three times the number of model parameters, which gives 15 for the five parameters here. If the results are not satisfactory, try 20 or 30 complexes, which takes longer.
 
 # %%
 import sceua
@@ -289,22 +289,23 @@ best_params = pd.Series(results.x, index=list(bounds)).round(3)
 best_params
 
 # %% [markdown]
-# We can use the `results` object to plot the convergence rate and cumulative regret curves which are important for understanding the performance of the optimization. Ideally, we want both curves to plateau.
+# We plot two curves from the `results` object. The convergence curve shows the best value found so far and should level off. Cumulative regret sums how far each evaluation is from a perfect NSE of 1 (`func_min = -1`), so it keeps rising, at a steady rate once the search settles.
 
 # %%
 import matplotlib.pyplot as plt
 
 fig, ax1 = plt.subplots()
+evaluations = np.arange(1, results.nfev + 1)
 
 ax1.set_xlabel("No. of Evaluations")
 ax1.set_ylabel(r"$\min\ f(x)$")
-ax1.plot(np.minimum.accumulate(results.funv))
+ax1.plot(evaluations, np.minimum.accumulate(results.funv))
 
 ax2 = ax1.twinx()
 ax2.set_yscale("log")
 ax2.set_ylabel(r"$\sum \left[ f(x) - f_\mathrm{min} \right]$")
 func_min = -1
-ax2.plot(np.cumsum(results.funv - func_min), color="r")
+ax2.plot(evaluations, np.cumsum(results.funv - func_min), color="r")
 _ = fig.legend(
     ["Convergence", "Cumulative Regret"],
     loc="right",
@@ -314,7 +315,7 @@ _ = fig.legend(
 fig.savefig("images/convergence.png", dpi=100, bbox_inches="tight")
 
 # %% [markdown]
-# Now, let's plot the observed and simulated streamflow for the watershed. For this purpose, we can use one of the HyRiver packages called [HydroSignature](https://docs.hyriver.io/readme/hydrosignatures.html) to plot hydrologic signatures and measure the goodness of fit.
+# [HydroSignatures](https://docs.hyriver.io/readme/hydrosignatures.html), one of the HyRiver packages, plots the observed and simulated streamflow with their hydrologic signatures:
 
 # %%
 import hydrosignatures as hs
@@ -333,9 +334,4 @@ _ = hs.plot.signatures(
 )
 
 # %% [markdown]
-# As the plots demonstrate, the model is able to capture the streamflow dynamics relatively well for the watershed with NSE values larger than 0.5.
-
-# %% [markdown]
-# ## Final Remarks
-#
-# This tutorial, demonstrated the power of the `sceua` package for hydrological modeling. We used the SCE-UA algorithm to calibrate the HYMOD model for a watershed in the US. The model was able to capture the streamflow dynamics relatively well, with NSE values larger than 0.5. The `sceua` package is a powerful and fast tool for hydrological modeling and can be used for various applications in hydrology.
+# The calibrated model follows the observed streamflow with an NSE above 0.5.
