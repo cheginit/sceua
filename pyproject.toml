@@ -178,7 +178,9 @@ cargo-audit = "*"
 lint = "pre-commit run --all-files && python scripts/lint_untracked.py && python scripts/lock_sdists.py"
 # Resolves pyproject.toml from PyPI, as a new install would, with its dependency groups,
 # and checks both Python and Rust dependencies against the advisory databases.
-audit = "pysentry-rs . --fail-on low && cargo audit"
+# GHSA-rr9w-vmjp-9cg9 is in Pillow's ImageMath, which nothing here calls. The
+# exception expires once a fixed Pillow is released.
+audit = "pysentry-rs . --fail-on low --ignore-while-no-fix GHSA-rr9w-vmjp-9cg9 && cargo audit"
 pcupdate = "pre-commit autoupdate"
 spell = "codespell -w"
 
